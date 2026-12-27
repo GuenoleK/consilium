@@ -9,6 +9,7 @@ import { formatFileSize } from "../../../../shared/utils/formatFileSize";
 import { AgentToken } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
 import { ThinkingDots } from "../AgentTypingIndicator/ThinkingDots";
+import { conversationToolNames } from "../ConversationDialog/conversationTools";
 import { MediaGallery } from "./MediaGallery";
 
 const formatTime = (value: string, locale: string) =>
@@ -59,6 +60,9 @@ export const MessageItem = memo(function MessageItem({
   const { t, locale } = useTranslation();
   const displayName = useAuthorName();
   const authorDisplay = displayName(message);
+  const body = message.notice
+    ? [t(`messageList.notice.${message.notice.code}`, { name: message.notice.agentName, tool: conversationToolNames[message.notice.tool ?? "claude"] }), message.notice.detail].filter(Boolean).join("\n\n")
+    : message.body;
 
   return <article
     className={`message-list__message message-list__message--${message.authorKind}${arrival ? ` message-list__message--${arrival}` : ""}${highlighted ? " message-list__message--highlighted" : ""}`}
@@ -90,11 +94,11 @@ export const MessageItem = memo(function MessageItem({
             .map((attachment) => <div key={attachment.id}>{renderAttachment(attachment, t, locale)}</div>)}
         </div>
       </>}
-      {message.body && <div className="message-list__text">{arrival === "born" && <ThinkingDots leaving />}<div
+      {body && <div className="message-list__text">{arrival === "born" && <ThinkingDots leaving />}<div
         ref={(element) => setBodyRef(message.id, element)}
         className="message-list__body"
       >
-        <RichText topicReferences={message.topicMentions} onTopicReference={onOpenTopic}>{message.body}</RichText>
+        <RichText topicReferences={message.topicMentions} onTopicReference={onOpenTopic}>{body}</RichText>
       </div></div>}
       <div className="message-list__actions">
         <button

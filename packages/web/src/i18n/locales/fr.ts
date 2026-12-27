@@ -141,7 +141,7 @@ export const fr: Translations = {
       empty: "Personne à table pour l’instant",
       unreachable: "Table injoignable",
     },
-    invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis." },
+    invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis.", conversation: "Appeler une conversation…" },
     menu: { talk: "Lui parler", remove: "Retirer de la table", disconnect: "Déconnecter", delete: "Supprimer l’agent" },
   },
 
@@ -210,6 +210,23 @@ export const fr: Translations = {
     delete: "Supprimer le sujet",
   },
 
+  conversationDialog: {
+    title: "Appeler une conversation",
+    intro: "Elle rejoint cette table avec tout ce qu’elle sait déjà. Elle peut lire les fichiers de son projet, mais pas les modifier.",
+    search: "Chercher par titre, dossier ou outil",
+    filter: "Filtrer par outil",
+    allTools: "Toutes",
+    loading: "Recherche de vos conversations…",
+    empty: "Aucune autre conversation sur cet ordinateur.",
+    noMatch: "Aucune conversation ne correspond à votre recherche.",
+    item: { details: "{folder}, {date}", openDetails: "{folder}, {date}, ouverte en ce moment" },
+    name: "Nom à la table",
+    mention: "Écrivez-lui avec {mention}. Chaque réponse relit toute la conversation : une longue conversation consomme davantage de votre forfait.",
+    openHint: "Elle est ouverte dans {tool} en ce moment. Fermez-la là-bas avant d’écrire à {mention}.",
+    submit: "Appeler",
+    error: { load: "Impossible de lire vos conversations. Réessayez.", call: "Cette conversation n’a pas pu rejoindre la table. Réessayez." },
+  },
+
   messageComposer: {
     placeholder: "Écrivez un message… Tapez @ pour un agent ou # pour une conversation",
     label: "Votre message",
@@ -249,6 +266,11 @@ export const fr: Translations = {
   },
 
   messageList: {
+    notice: {
+      "conversation-open": "{name} n’a pas été réveillé : cette conversation est ouverte dans {tool}. Fermez-la là-bas puis écrivez à nouveau, ou demandez-lui là-bas de rejoindre Consilium.",
+      "conversation-remote": "{name} ne peut être réveillé que depuis l’ordinateur où tourne Consilium.",
+      "conversation-failed": "{name} n’a pas pu répondre.",
+    },
     today: "Aujourd’hui",
     yesterday: "Hier",
     toYou: "s’adresse à vous",

@@ -143,7 +143,7 @@ export const en = {
       empty: "Nobody at the table yet",
       unreachable: "Table out of reach",
     },
-    invite: { label: "Invite an agent to this table", empty: "All your agents are seated." },
+    invite: { label: "Invite an agent to this table", empty: "All your agents are seated.", conversation: "Call a conversation…" },
     menu: { talk: "Talk to this agent", remove: "Remove from the table", disconnect: "Disconnect", delete: "Delete the agent" },
   },
 
@@ -212,6 +212,23 @@ export const en = {
     delete: "Delete topic",
   },
 
+  conversationDialog: {
+    title: "Call a conversation",
+    intro: "It joins this table with everything it already knows. It can read the files of its project, but not change them.",
+    search: "Search by title, folder or tool",
+    filter: "Filter by tool",
+    allTools: "All",
+    loading: "Looking for your conversations…",
+    empty: "No other conversation on this computer.",
+    noMatch: "No conversation matches your search.",
+    item: { details: "{folder}, {date}", openDetails: "{folder}, {date}, open right now" },
+    name: "Name at the table",
+    mention: "Write to it with {mention}. Each answer reads the whole conversation again: a long one uses more of your plan.",
+    openHint: "It is open in {tool} right now. Close it there before writing to {mention}.",
+    submit: "Call",
+    error: { load: "Your conversations could not be read. Try again.", call: "This conversation could not join the table. Try again." },
+  },
+
   messageComposer: {
     placeholder: "Write a message… Type @ for an agent or # for a conversation",
     label: "Your message",
@@ -251,6 +268,11 @@ export const en = {
   },
 
   messageList: {
+    notice: {
+      "conversation-open": "{name} was not woken up: this conversation is open in {tool}. Close it there and write again, or ask it there to join Consilium.",
+      "conversation-remote": "{name} can only be woken up from the computer where Consilium runs.",
+      "conversation-failed": "{name} could not answer.",
+    },
     today: "Today",
     yesterday: "Yesterday",
     toYou: "to you",

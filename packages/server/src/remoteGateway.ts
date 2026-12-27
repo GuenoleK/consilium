@@ -5,6 +5,7 @@ import { tmpdir } from "node:os";
 import { join, resolve } from "node:path";
 import { pathToFileURL } from "node:url";
 import { Hono } from "hono";
+import { REMOTE_REQUEST_HEADER } from "./remoteRequest.js";
 
 const loginPath = "/_consilium/login";
 const logoutPath = "/_consilium/logout";
@@ -227,6 +228,7 @@ export function createRemoteGatewayApp(config: RemoteGatewayConfig) {
     headers.delete("host");
     headers.set("x-forwarded-host", sourceUrl.host);
     headers.set("x-forwarded-proto", "https");
+    headers.set(REMOTE_REQUEST_HEADER, "1");
     const method = context.req.method;
     const response = await fetchImpl(targetUrl, {
       method,

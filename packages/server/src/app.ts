@@ -1,18 +1,25 @@
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
 import { extname, join, resolve, sep } from "node:path";
-import { Hono } from "hono";
+import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   agentIdSchema,
+  conversationSchema,
   CONSILIUM_VERSION,
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_BODY_LENGTH,
   MAX_TOPIC_DESCRIPTION_LENGTH,
   MAX_TOPIC_TITLE_LENGTH,
 } from "@consilium/core";
+import { createAntigravityConversations } from "./conversations/antigravityConversations.js";
+import { createCodexConversations } from "./conversations/codexConversations.js";
+import { createClaudeConversations } from "./conversations/claudeConversations.js";
+import { ConversationCaller } from "./conversations/conversationCaller.js";
+import type { ConversationTools } from "./conversations/conversationTool.js";
+import { REMOTE_REQUEST_HEADER } from "./remoteRequest.js";
 import { ConsiliumStore } from "./store.js";
 
 const safeInlineMediaTypes = new Set([
@@ -51,10 +58,18 @@ const staticMimeTypes: Record<string, string> = {
 
 export interface CreateAppOptions {
   staticDir?: string;
+  conversationTools?: ConversationTools;
 }
 
 export const createApp = (store = new ConsiliumStore(), options: CreateAppOptions = {}) => {
   const app = new Hono();
+  const conversationTools = options.conversationTools ?? {
+    claude: createClaudeConversations(),
+    codex: createCodexConversations(),
+    antigravity: createAntigravityConversations(),
+  };
+  const caller = new ConversationCaller(store, conversationTools);
+  const isRemote = (context: Context) => context.req.header(REMOTE_REQUEST_HEADER) !== undefined;
   const apiPort = Number(process.env.CONSILIUM_PORT || 4337);
   const webPort = Number(process.env.CONSILIUM_WEB_PORT || 5173);
   const allowedOrigins = Array.from(new Set([
@@ -162,6 +177,26 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     return context.json(await store.removeParticipant(context.req.param("id"), parsedId.data));
   });
 
+  // Calling a conversation starts a program on this computer: never from a remote access.
+  app.use("/api/conversations", async (context, next) => isRemote(context) ? context.json({ error: "Only available on the computer where Consilium runs" }, 403) : next());
+  app.get("/api/conversations", async (context) => {
+    const lists = await Promise.allSettled(Object.values(conversationTools).map((tool) => tool.list()));
+    const failures = lists.filter((list) => list.status === "rejected");
+    for (const { reason } of failures) console.error(reason);
+    if (failures.length === lists.length) throw failures[0].reason;
+    return context.json(lists.flatMap((list) => list.status === "fulfilled" ? list.value : []).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)));
+  });
+  app.post("/api/conversations", async (context) => {
+    const input = z.object({
+      topicId: z.string().min(1), tool: conversationSchema.shape.tool, conversationId: conversationSchema.shape.id,
+      agentId: agentIdSchema, name: z.string().trim().min(1).max(80),
+    }).parse(await context.req.json());
+    const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId);
+    if (!found) return context.json({ error: "Conversation not found" }, 404);
+    const { tool, id, title, cwd } = found;
+    return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
+  });
+
   app.get("/api/search", async (context) => {
     const query = z.object({
       q: z.string().trim().min(1).max(200),
@@ -217,7 +252,9 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
       body: replyToMessage.body,
     };
     const message = await store.addMessage({ ...messageInput, attachments: [], replyTo, topicId });
-    return context.json(attachmentIds.length ? await store.attachToMessage(message.id, attachmentIds) : message, 201);
+    const posted = attachmentIds.length ? await store.attachToMessage(message.id, attachmentIds) : message;
+    void caller.deliver(message, { remote: isRemote(context) }).catch(console.error);
+    return context.json(posted, 201);
   });
   app.post("/api/topics/:id/attachments", async (context) => {
     const body = await context.req.parseBody();

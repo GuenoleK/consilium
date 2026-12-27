@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Message } from "@consilium/core";
+import type { Conversation, Message } from "@consilium/core";
 import { api, HUMAN_MENTION } from "../../core/api";
 import { useTranslation } from "../../i18n";
 import { ConfirmDialog } from "../../shared/components/ConfirmDialog/ConfirmDialog";
@@ -12,6 +12,7 @@ import { ConversationActions } from "./components/ConversationActions/Conversati
 import { EditTopicDialog } from "./components/EditTopicDialog/EditTopicDialog";
 import { MessageComposer } from "./components/MessageComposer/MessageComposer";
 import { MessageList } from "./components/MessageList/MessageList";
+import { ConversationDialog } from "./components/ConversationDialog/ConversationDialog";
 import { NewTopicDialog } from "./components/NewTopicDialog/NewTopicDialog";
 import { SettingsDialog } from "./components/SettingsDialog/SettingsDialog";
 import { TableStage } from "./components/TableStage/TableStage";
@@ -70,6 +71,7 @@ export function RoundTable() {
   const isPhone = useMediaQuery("(max-width: 720px)");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
+  const [conversationDialogOpen, setConversationDialogOpen] = useState(false);
   const [editTopicOpen, setEditTopicOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest>();
 
@@ -241,6 +243,14 @@ export function RoundTable() {
     setTopics((current) => current.map((candidate) => candidate.id === topic.id ? topic : candidate));
   };
 
+  const callConversation = async (conversation: Conversation, agentId: string, name: string) => {
+    if (!activeId) return;
+    const topic = await api.callConversation(activeId, conversation, agentId, name);
+    setTopics((current) => current.map((candidate) => candidate.id === topic.id ? topic : candidate));
+    await refreshAgents();
+    setMentionRequest(agentId);
+  };
+
   const removeParticipant = async (topicId: string, agentId: string) => {
     try {
       const topic = await api.removeParticipant(topicId, agentId);
@@ -386,6 +396,7 @@ export function RoundTable() {
     unreachable={unreachable}
     onMention={setMentionRequest}
     onInvite={addParticipant}
+    onCallConversation={() => setConversationDialogOpen(true)}
     onRemove={(topicId, agentId) => void removeParticipant(topicId, agentId)}
     onDisconnect={disconnectAgent}
     onDelete={deleteAgent}
@@ -476,6 +487,7 @@ export function RoundTable() {
       onMobileClose={closeMobilePanel}
     />
     {mobilePanel && <button className="round-table__mobile-backdrop" onClick={closeMobilePanel} aria-label={t("roundTable.backdrop.closePanel")} />}
+    {conversationDialogOpen && <ConversationDialog agents={agents} onClose={() => setConversationDialogOpen(false)} onCall={callConversation} />}
     <NewTopicDialog open={newTopicOpen} onClose={() => setNewTopicOpen(false)} onCreate={createTopic} />
     <EditTopicDialog
       open={editTopicOpen && Boolean(activeTopic)}

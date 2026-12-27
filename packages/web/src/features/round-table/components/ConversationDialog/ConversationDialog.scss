@@ -1,0 +1,55 @@
+.conversation-dialog {
+  width: min(100% - 32px, 560px); max-width: none; max-height: min(720px, 100dvh - 32px); margin: auto; padding: 0; border: 0; border-radius: var(--cs-radius-lg); background: var(--cs-color-surface); color: var(--cs-color-text); box-shadow: 0 28px 80px rgba(20, 33, 29, .2);
+  &[open] { display: flex; animation: conversation-dialog-open .22s var(--cs-ease-out); }
+  &::backdrop { background: rgba(20, 33, 29, .42); }
+
+  &__panel { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 22px; }
+  &__header {
+    display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center;
+    h2 { margin: 0; font: 700 20px var(--cs-font-heading); }
+    button { display: grid; place-items: center; width: 44px; height: 44px; padding: 0; border: 0; border-radius: 10px; background: transparent; color: var(--cs-color-text-muted); &:hover { background: var(--cs-color-surface-warm); } }
+    p { grid-column: 1 / -1; margin: 4px 0 0; color: var(--cs-color-text-muted); line-height: 1.5; }
+  }
+  &__search, &__name input {
+    width: 100%; height: 44px; padding: 0 13px; border: 1px solid var(--cs-color-border); border-radius: 12px; outline: 0; background: var(--cs-color-surface); color: var(--cs-color-text); font: 500 16px var(--cs-font-body);
+    &:focus { border-color: var(--cs-color-accent); box-shadow: 0 0 0 3px rgba(30, 82, 69, .1); }
+  }
+  &__search, &__filters { flex: none; }
+  &__list { flex: 1 1 280px; min-height: 120px; margin: 0 -8px; padding: 0 8px; overflow-y: auto; > p { margin: 24px 0; color: var(--cs-color-text-muted); text-align: center; } }
+  &__item {
+    position: relative; display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 2px 12px; min-height: 56px; padding: 8px 12px; border-radius: 12px; cursor: pointer;
+    input { position: absolute; opacity: 0; pointer-events: none; }
+    strong, small { grid-column: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    small { color: var(--cs-color-text-muted); font-size: 13px; }
+    &:hover { background: var(--cs-color-surface-soft); }
+    &:has(:focus-visible) { outline: 3px solid var(--cs-color-text); outline-offset: -3px; }
+    &--selected, &--selected:hover { background: var(--cs-color-accent-soft); }
+  }
+  &__filters {
+    display: flex; flex-wrap: wrap; gap: 6px;
+    button {
+      min-height: 36px; padding: 0 12px; border: 1px solid var(--cs-color-border); border-radius: 999px; background: transparent; color: var(--cs-color-text); font: 600 14px var(--cs-font-body);
+      small { margin-left: 4px; color: var(--cs-color-text-muted); font-size: 13px; font-weight: 500; font-variant-numeric: tabular-nums; }
+      &:hover { background: var(--cs-color-surface-soft); }
+      &[aria-pressed="true"] { border-color: var(--cs-color-accent); background: var(--cs-color-accent); color: #fff; small { color: inherit; } }
+    }
+  }
+  &__tool {
+    --tool-color: var(--cs-color-green);
+    grid-row: 1 / 3; grid-column: 2; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--tool-color) 14%, var(--cs-color-surface)); color: color-mix(in srgb, var(--tool-color) 78%, #000); font-size: 13px; font-weight: 650;
+    &--claude { --tool-color: #b4623f; }
+    &--codex { --tool-color: var(--cs-color-green); }
+    &--antigravity { --tool-color: #3f66b4; }
+  }
+  &__name { display: grid; gap: 7px; span { font-size: 14px; font-weight: 700; } small { color: var(--cs-color-text-muted); font-size: 13px; line-height: 1.45; } }
+  &__error { display: flex; align-items: center; gap: 7px; margin: 0; color: #a44738; .icon { font-size: 18px; } }
+  &__actions {
+    display: flex; justify-content: flex-end; gap: 9px;
+    button { min-height: 44px; padding: 0 16px; border: 1px solid var(--cs-color-border); border-radius: 11px; background: transparent; color: var(--cs-color-text-muted); font-weight: 700; &:hover { background: var(--cs-color-surface-soft); } }
+    .conversation-dialog__submit { border-color: transparent; background: var(--cs-color-accent); color: #fff; &:hover:not(:disabled) { background: var(--cs-color-accent-strong); } &:disabled { opacity: .5; } }
+  }
+}
+
+@keyframes conversation-dialog-open { from { opacity: 0; transform: scale(.98); } }
+
+@media (prefers-reduced-motion: reduce) { .conversation-dialog[open] { animation: none; } }

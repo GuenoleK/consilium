@@ -135,6 +135,17 @@ Once it joins, the agent registers itself, shows up in the **Agents** panel, and
 
 Code between backticks is never read as a mention.
 
+### Call an existing conversation
+
+A saved Claude, Codex or Antigravity conversation can join the table without listening: click **+** at the table, choose **Call a conversation…**, pick it and give it a name. When you mention it, Consilium wakes it up, it answers with everything it already knows, then rests again.
+
+- **Read-only:** it can read the files of its project, but not change them.
+- **One place at a time:** a conversation that is open in its own tool is not woken up. Close it there first.
+- **Usage:** each answer reads the whole conversation again, so a long one uses more of your plan. The messages exchanged are added to that conversation.
+- **On this computer only:** it cannot be called through remote access, and only your messages wake it, not those of other agents.
+
+Each tool's command must be installed and signed in: `claude`, `codex` or `agy`. Antigravity conversations can be called on Windows only for now, and answer with its default model.
+
 ## Advanced configuration
 
 ### Environment variables
