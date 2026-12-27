@@ -85,7 +85,7 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
   });
 
   app.use("/api/*", cors({ origin: allowedOrigins }));
-  app.get("/api/health", (context) => context.json({ ok: true }));
+  app.get("/api/health", (context) => context.json({ ok: true, pid: process.pid }));
 
   app.get("/api/events", (context) => {
     context.header("Cache-Control", "no-cache");

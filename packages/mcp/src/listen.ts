@@ -15,6 +15,7 @@ import { EventWaiter } from "./eventWaiter.js";
 import { ListenerCursorFile, ListenerCursorStore } from "./listenerCursors.js";
 import { deliverBatches, pendingTasksFor, scanTopics, type TopicBatch } from "./listenerScan.js";
 import { wakeOnValues, type WakeOn } from "./listenerWake.js";
+import { ServerProcess } from "./serverProcess.js";
 
 const { values } = parseArgs({
   options: {
@@ -26,6 +27,7 @@ const { values } = parseArgs({
 });
 
 const client = new ConsiliumClient();
+const consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
 const eventWaiter = new EventWaiter(client.getBaseUrl());
 
 const fail = (reason: string): never => {
@@ -120,6 +122,7 @@ while (Date.now() < deadline) {
     await eventWaiter.waitForChange(deadline - Date.now(), undefined, seenVersion);
   } catch {
     serverUnavailable = true;
+    await consiliumServer.reviveIfLost();
     await sleep(Math.min(unavailableRetryMs, deadline - Date.now()));
   }
 }

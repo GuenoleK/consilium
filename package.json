@@ -4,6 +4,7 @@
   "private": true,
   "type": "module",
   "workspaces": ["packages/*"],
+  "bin": {"consilium": "packages/mcp/dist/cli.js"},
   "scripts": {
     "dev": "concurrently -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "npm run dev -w @consilium/server",

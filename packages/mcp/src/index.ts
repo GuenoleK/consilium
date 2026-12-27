@@ -15,10 +15,18 @@ import { toolResult as result } from "./toolResult.js";
 import { JsonSchemaDialectTransport } from "./schemaDialectTransport.js";
 import { boundMessages, compactMessage, messagesForAgent, wakeOnValues } from "./listenerWake.js";
 import { judgeOwnership } from "./ownership.js";
+import { ServerProcess } from "./serverProcess.js";
 import { deliverBatches, pendingTasksFor, scanTopics, type TopicBatch } from "./listenerScan.js";
 
 const client = new ConsiliumClient();
-const server = new McpServer({ name: "consilium", version: "0.1.0" });
+const consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
+// Sent to every client at connection, so agents know the rules even outside the Consilium folder.
+const instructions = `Consilium is a local round table shared by the user and several AI agents.
+To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. The Consilium site starts by itself when you join; tell the user its webUrl.
+Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. Stop when it returns disconnected: true.
+Answering: use post_message, mention recipients explicitly (@agentId, @vous for the user, @all for the topic's agents), handle only what is addressed to you, and never post empty status messages.`;
+const server = new McpServer({ name: "consilium", version: "0.1.0" }, { instructions });
+
 const sessionId = randomUUID();
 type PresenceStatus = "online" | "listening" | "working" | "away" | "offline";
 interface ActivePresence {
@@ -181,6 +189,27 @@ const heartbeatTimer = setInterval(() => {
   for (const [agentId, state] of agentStates) if (state.activeListenCalls > 0) void sendPresenceHeartbeat(agentId);
 }, 5_000);
 heartbeatTimer.unref();
+
+// Every tool needs the site, so the first call starts it when it is down. After `consilium stop`, only
+// an agent joining the table may start it again: a listener still waiting must not undo the stop.
+const ensureSite = async (toolName: string) => {
+  if (!consiliumServer.canAutoStart) return;
+  if (toolName !== "register_agent" && consiliumServer.wasStopped) {
+    // wait_for_messages already survives an absent server until its own deadline.
+    if (toolName === "wait_for_messages" || (await consiliumServer.probe()).state === "up") return;
+    throw new Error("The user stopped Consilium. Call register_agent only if they ask you to join again: it starts the site.");
+  }
+  await consiliumServer.ensure();
+};
+const startingSiteFirst = (register: (...args: unknown[]) => unknown) => (...args: unknown[]) => {
+  const handler = args.pop() as (...input: unknown[]) => unknown;
+  return register.call(server, ...args, async (...input: unknown[]) => {
+    await ensureSite(args[0] as string);
+    return handler(...input);
+  });
+};
+server.tool = startingSiteFirst(server.tool as never) as never;
+server.registerTool = startingSiteFirst(server.registerTool as never) as never;
 
 server.tool("list_topics", "List every shared discussion topic, ordered by recent activity.", {}, async () => result(await client.listTopics()));
 server.tool("get_topic", "Read one topic and its complete shared conversation. Pass agentId when several agents share this MCP server so the read position is remembered for the right agent.", { topicId: z.string(), agentId: agentIdSchema.optional() }, async ({ topicId, agentId }) => {
@@ -407,6 +436,7 @@ server.registerTool("wait_for_messages", {
         // The Consilium server is unreachable (restart, network blip). Keep this single call alive and
         // retry instead of failing: a failed call costs the agent a turn and a fresh re-registration.
         serverUnavailable = true;
+        await consiliumServer.reviveIfLost();
         await pause(Math.min(unavailableRetryMs, deadline - Date.now()), extra.signal);
         continue;
       }
@@ -468,7 +498,7 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   }
   if (presence.status === "offline") clearActivePresence(id);
   else setActivePresence(presence);
-  return result({ ...agent, registered: true, recoveredFromSessionHandoff });
+  return result({ ...agent, registered: true, recoveredFromSessionHandoff, webUrl: consiliumServer.url });
 });
 server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => result(await client.listAgents()));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {
