@@ -1,0 +1,14 @@
+.brand-mark {
+  display: flex; align-items: center; gap: 10px; min-width: 0; cursor: default;
+  strong { font: 800 19px var(--cs-font-heading); letter-spacing: -.03em; }
+  &__crest { flex: none; width: 30px; height: 30px; overflow: visible; path { fill: var(--cs-color-felt); } g:first-child path { fill: #d9a21b; } }
+  /* Each seat leans over the table, hops up, then sits back down. */
+  &--greeting path { animation: brand-mark-greet .62s var(--cs-ease-out) both; }
+}
+@keyframes brand-mark-greet {
+  0%, 100% { transform: none; }
+  22% { transform: translateY(1.6px) scale(1.05, .92); }
+  52% { transform: translateY(-6.5px) scale(.97, 1.06); }
+  78% { transform: translateY(.8px) scale(1.03, .97); }
+}
+@media (prefers-reduced-motion: reduce) { .brand-mark--greeting path { animation: none; } }

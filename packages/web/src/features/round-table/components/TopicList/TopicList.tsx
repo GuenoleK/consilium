@@ -5,6 +5,7 @@ import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
 import { AgentToken } from "../AgentToken/AgentToken";
+import { BrandMark } from "./BrandMark";
 import "./TopicList.scss";
 
 interface TopicListProps {
@@ -65,7 +66,7 @@ export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, 
   }, [trimmedQuery]);
 
   return <aside className="topic-list">
-    <div className="topic-list__brand"><svg className="topic-list__crest" viewBox="-27 -28 54 54" aria-hidden="true">{[0, 72, 144, 216, 288].map((angle) => <path key={angle} transform={`rotate(${angle})`} d="M-5.85-11.16A8.7 8.7 0 1 1 5.85-11.16A12.6 12.6 0 0 0-5.85-11.16Z" />)}</svg><strong>Consilium</strong><button type="button" className="topic-list__collapse" onClick={onCollapse} aria-label={t("topicList.collapse")} title={t("topicList.collapse")}><Icon name="left_panel_close" /></button><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
+    <div className="topic-list__brand"><BrandMark /><button type="button" className="topic-list__collapse" onClick={onCollapse} aria-label={t("topicList.collapse")} title={t("topicList.collapse")}><Icon name="left_panel_close" /></button><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
     <div className="topic-list__search">
       <Icon name="search" />
       <input

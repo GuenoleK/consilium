@@ -5,12 +5,15 @@ import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useSpinCycle } from "../../../../shared/hooks/useSpinCycle";
 import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { TaskQueue } from "../TaskQueue/TaskQueue";
+import { isOpenTask, isWaitingForUser } from "../TaskQueue/taskState";
 import { ParticipantPicker } from "./ParticipantPicker/ParticipantPicker";
 import "./AgentPanel.scss";
 
 const entryMoods: Partial<Record<Agent["status"], TokenMood>> = { working: "thinking", away: "offline", offline: "offline" };
 const connectedStatuses = new Set<Agent["status"]>(["online", "listening", "working"]);
 
+type PanelTab = "tasks" | "agents";
+const panelTabs: PanelTab[] = ["tasks", "agents"];
 type RoomSortMode = "alphabetical" | "chronological" | "custom";
 interface RoomPreference { mode: RoomSortMode; customOrder: string[]; }
 interface RoomRecord { topic: Topic; agents: Agent[]; }
@@ -108,7 +111,7 @@ interface AgentPanelProps {
 export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, table, decisions, collapsed, onToggle, onMobileClose }: AgentPanelProps) {
   const { t, locale } = useTranslation();
   const { spinning: refreshing, runSpinCycle } = useSpinCycle();
-  const [freeExpanded, setFreeExpanded] = useState(true);
+  const [tab, setTab] = useState<PanelTab>("tasks");
   const [expandedRoomIds, setExpandedRoomIds] = useState<Set<string>>(() => activeTopicId ? new Set([activeTopicId]) : new Set());
   const [roomPreference, setRoomPreference] = useState<RoomPreference>(readRoomPreference);
   const [roomSortMenuOpen, setRoomSortMenuOpen] = useState(false);
@@ -123,10 +126,14 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
     topic,
     agents: agents.filter((agent) => topic.participantIds.some((participantId) => participantId.toLowerCase() === agent.id.toLowerCase())),
   }));
-  const rooms = sortRooms(roomRecords, roomPreference, locale);
+  const sortedRooms = sortRooms(roomRecords, roomPreference, locale);
+  // The topic on screen comes first, unless the user has chosen an order by hand.
+  const rooms = roomPreference.mode === "custom" ? sortedRooms : sortedRooms.sort((left, right) => Number(right.topic.id === activeTopicId) - Number(left.topic.id === activeTopicId));
   const activeRoom = rooms.find((room) => room.topic.id === activeTopicId);
   const connectedActiveRoomAgents = activeRoom?.agents.filter((agent) => connectedStatuses.has(agent.status)) || [];
   const connectedAgents = agents.filter((agent) => connectedStatuses.has(agent.status));
+  const tabCounts: Record<PanelTab, number> = { tasks: tasks.filter(isOpenTask).length, agents: agents.length };
+  const waitingForUser = tasks.some(isWaitingForUser);
   const participantCount = connectedActiveRoomAgents.length + 1;
 
   useEffect(() => {
@@ -274,69 +281,83 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
     {table}
     {!collapsed && <div className="agent-panel__details">
       {decisions}
-    <TaskQueue
-      tasks={tasks}
-      agents={connectedAgents}
-      allAgents={agents}
-      onCreate={onCreateTask}
-      onInstruction={onTaskInstruction}
-      onCancel={onCancelTask}
-      onArchive={onArchiveTask}
-      onUnarchive={onUnarchiveTask}
-      onDelete={onDeleteTask}
-    />
-    <details className="agent-panel__directory">
-      <summary><span>{t("agentPanel.directory")}</span><strong>{agents.length}</strong><Icon name="expand_more" /></summary>
-    <details className="agent-panel__group" open={freeExpanded} onToggle={(event) => setFreeExpanded(event.currentTarget.open)}>
-      <summary><span>{t("agentPanel.free.label")}</span><strong className="agent-panel__group-count">{freeAgents.length}</strong><Icon name="expand_more" /></summary>
-      <div className="agent-panel__agents">
-        {freeAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={undefined} onDisconnect={onDisconnect} onDelete={onDeleteAgent} />)}
-        {!freeAgents.length && <p className="agent-panel__empty">{t("agentPanel.free.empty")}</p>}
+      <div className={`agent-panel__tabs agent-panel__tabs--${tab}`} role="tablist" aria-label={t("agentPanel.tabs.label")} onKeyDown={(event) => {
+        if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+        const next = panelTabs[(panelTabs.indexOf(tab) + 1) % panelTabs.length];
+        setTab(next);
+        document.getElementById(`agent-panel-tab-${next}`)?.focus();
+      }}>
+        {panelTabs.map((name) => <button key={name} id={`agent-panel-tab-${name}`} type="button" role="tab" aria-selected={tab === name} aria-controls={`agent-panel-${name}`} tabIndex={tab === name ? 0 : -1} onClick={() => setTab(name)}>
+          {t(`agentPanel.tabs.${name}`)}
+          {tabCounts[name] > 0 && <span className={name === "tasks" && waitingForUser ? "agent-panel__tab-count agent-panel__tab-count--waiting" : "agent-panel__tab-count"}>{tabCounts[name]}</span>}
+        </button>)}
       </div>
-    </details>
-    <div className="agent-panel__rooms-heading">
-      <div className="agent-panel__label agent-panel__label--rooms"><span>{t("agentPanel.rooms.label")}</span><strong>{rooms.length}</strong></div>
-      <div ref={roomSortMenuRef} className="agent-panel__room-sort">
-        <button className="agent-panel__room-sort-trigger" type="button" aria-label={t("agentPanel.sort.label")} aria-haspopup="menu" aria-expanded={roomSortMenuOpen} onClick={() => setRoomSortMenuOpen((open) => !open)}><Icon name="more_horiz" /></button>
-        {roomSortMenuOpen && <div className="agent-panel__room-sort-menu" role="menu" aria-label={t("agentPanel.sort.label")}>
-          <strong>{t("agentPanel.sort.label")}</strong>
-          <span className="agent-panel__room-sort-heading">{t("agentPanel.sort.heading")}</span>
-          {(["alphabetical", "chronological", "custom"] as const).map((mode) => <button
-            key={mode}
-            className={`agent-panel__room-sort-option${roomPreference.mode === mode ? " agent-panel__room-sort-option--selected" : ""}`}
-            type="button"
-            role="menuitemradio"
-            aria-checked={roomPreference.mode === mode}
-            onClick={() => selectRoomSortMode(mode)}
-          ><span>{roomPreference.mode === mode && <Icon name="check" />}</span>{t(`agentPanel.sort.${mode}`)}</button>)}
+      <div id="agent-panel-tasks" role="tabpanel" aria-labelledby="agent-panel-tab-tasks" hidden={tab !== "tasks"}>
+        <TaskQueue
+          tasks={tasks}
+          agents={connectedAgents}
+          allAgents={agents}
+          onCreate={onCreateTask}
+          onInstruction={onTaskInstruction}
+          onCancel={onCancelTask}
+          onArchive={onArchiveTask}
+          onUnarchive={onUnarchiveTask}
+          onDelete={onDeleteTask}
+        />
+      </div>
+      <div id="agent-panel-agents" role="tabpanel" aria-labelledby="agent-panel-tab-agents" hidden={tab !== "agents"}>
+        <div className="agent-panel__rooms-heading">
+          <h3 className="agent-panel__label">{t("agentPanel.rooms.label")}</h3>
+          <div ref={roomSortMenuRef} className="agent-panel__room-sort">
+            <button className="agent-panel__room-sort-trigger" type="button" aria-label={t("agentPanel.sort.label")} aria-haspopup="menu" aria-expanded={roomSortMenuOpen} onClick={() => setRoomSortMenuOpen((open) => !open)}><Icon name="more_horiz" /></button>
+            {roomSortMenuOpen && <div className="agent-panel__room-sort-menu" role="menu" aria-label={t("agentPanel.sort.label")}>
+              <strong>{t("agentPanel.sort.label")}</strong>
+              <span className="agent-panel__room-sort-heading">{t("agentPanel.sort.heading")}</span>
+              {(["alphabetical", "chronological", "custom"] as const).map((mode) => <button
+                key={mode}
+                className={`agent-panel__room-sort-option${roomPreference.mode === mode ? " agent-panel__room-sort-option--selected" : ""}`}
+                type="button"
+                role="menuitemradio"
+                aria-checked={roomPreference.mode === mode}
+                onClick={() => selectRoomSortMode(mode)}
+              ><span>{roomPreference.mode === mode && <Icon name="check" />}</span>{t(`agentPanel.sort.${mode}`)}</button>)}
+            </div>}
+          </div>
+        </div>
+        <div className={`agent-panel__rooms${roomDrag ? " agent-panel__rooms--dragging" : ""}`} onPointerMove={updateRoomDrag} onPointerUp={dropRoom} onPointerCancel={finishRoomDrag}>
+          {rooms.map(({ topic, agents: roomAgents }) => <details
+            className={`agent-panel__room${topic.id === activeTopicId ? " agent-panel__room--active" : ""}${roomDrag?.targetId === topic.id && roomDrag.sourceId !== topic.id ? ` agent-panel__room--drop-target agent-panel__room--drop-${roomDrag.placement}` : ""}`}
+            key={topic.id}
+            data-room-id={topic.id}
+            open={expandedRoomIds.has(topic.id)}
+          >
+            <summary onClick={(event) => handleRoomToggle(event, topic.id)} onPointerDown={(event) => startRoomPress(event, topic.id)}>
+              <Icon name="expand_more" />
+              <span className="agent-panel__room-title" title={topic.title}>{topic.title}</span>
+              {roomAgents.length > 0 && <span className="agent-panel__room-faces" role="img" aria-label={t("agentPanel.rooms.agentCount", { count: roomAgents.length })}>
+                {roomAgents.slice(0, 3).map((agent) => <AgentToken key={agent.id} id={agent.id} name={agent.name} mood={entryMoods[agent.status]} />)}
+                {roomAgents.length > 3 && <b>+{roomAgents.length - 3}</b>}
+              </span>}
+              <span onClick={(event) => event.stopPropagation()}><ParticipantPicker agents={agents} participantIds={topic.participantIds} onAdd={(agentId) => onAddParticipant(topic.id, agentId)} /></span>
+            </summary>
+            <div className="agent-panel__agents" onPointerDown={(event) => startRoomPress(event, topic.id)}>
+              {roomAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} onRemoveFromRoom={() => void onRemoveParticipant(topic.id, agent.id)} />)}
+              {!roomAgents.length && <p className="agent-panel__empty">{t("agentPanel.rooms.emptyRoom")}</p>}
+            </div>
+          </details>)}
+          {!rooms.length && <p className="agent-panel__empty">{t("agentPanel.rooms.empty")}</p>}
+        </div>
+        {freeAgents.length > 0 && <>
+          <h3 className="agent-panel__label">{t("agentPanel.free.label")}</h3>
+          <div className="agent-panel__agents">
+            {freeAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={undefined} onDisconnect={onDisconnect} onDelete={onDeleteAgent} />)}
+          </div>
+        </>}
+        {draggedRoom && roomDrag && <div className="agent-panel__room-drag-preview" style={{ left: roomDrag.clientX + 14, top: roomDrag.clientY + 14 }} aria-hidden="true">
+          <Icon name="forum" />
+          <strong>{draggedRoom.topic.title}</strong>
         </div>}
       </div>
-    </div>
-    <div className={`agent-panel__rooms${roomDrag ? " agent-panel__rooms--dragging" : ""}`} onPointerMove={updateRoomDrag} onPointerUp={dropRoom} onPointerCancel={finishRoomDrag}>
-      {rooms.map(({ topic, agents: roomAgents }) => <details
-        className={`agent-panel__room${topic.id === activeTopicId ? " agent-panel__room--active" : ""}${roomDrag?.targetId === topic.id && roomDrag.sourceId !== topic.id ? ` agent-panel__room--drop-target agent-panel__room--drop-${roomDrag.placement}` : ""}`}
-        key={topic.id}
-        data-room-id={topic.id}
-        open={expandedRoomIds.has(topic.id)}
-      >
-        <summary onClick={(event) => handleRoomToggle(event, topic.id)} onPointerDown={(event) => startRoomPress(event, topic.id)}>
-          <Icon name="expand_more" />
-          <span className="agent-panel__room-copy"><span className="agent-panel__room-title"><span className="agent-panel__room-title-text">{topic.title}</span><span className="agent-panel__room-count" aria-label={t("agentPanel.rooms.agentCount", { count: roomAgents.length })}>{roomAgents.length}</span></span><small>#{topic.mentionKey}</small></span>
-          <span onClick={(event) => event.stopPropagation()}><ParticipantPicker agents={agents} participantIds={topic.participantIds} onAdd={(agentId) => onAddParticipant(topic.id, agentId)} /></span>
-        </summary>
-        <div className="agent-panel__agents" onPointerDown={(event) => startRoomPress(event, topic.id)}>
-          {roomAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} onRemoveFromRoom={() => void onRemoveParticipant(topic.id, agent.id)} />)}
-          {!roomAgents.length && <p className="agent-panel__empty">{t("agentPanel.rooms.emptyRoom")}</p>}
-        </div>
-      </details>)}
-      {!rooms.length && <p className="agent-panel__empty">{t("agentPanel.rooms.empty")}</p>}
-    </div>
-    {draggedRoom && roomDrag && <div className="agent-panel__room-drag-preview" style={{ left: roomDrag.clientX + 14, top: roomDrag.clientY + 14 }} aria-hidden="true">
-      <Icon name="forum" />
-      <span><strong>{draggedRoom.topic.title}</strong><small>#{draggedRoom.topic.mentionKey}</small></span>
-      <b>{draggedRoom.agents.length}</b>
-    </div>}
-    </details>
     </div>}
   </aside>;
 }

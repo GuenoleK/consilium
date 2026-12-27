@@ -1,7 +1,7 @@
 .round-table {
-  --left: 256px; --right: 400px;
+  --topics-width: 256px; --left: var(--topics-width); --right: 400px;
   position: relative; display: grid; grid-template-columns: var(--left) minmax(0, 1fr) var(--right); height: 100%; min-height: 0; overflow: hidden; background: var(--cs-color-bg); transition: grid-template-columns .55s var(--cs-ease-out);
-  &--left-collapsed { --left: 0px; .topic-list { visibility: hidden; } }
+  &--left-collapsed { --left: 0px; }
   &--right-collapsed { --right: 96px; }
   &__conversation { position: relative; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--cs-color-surface); }
   &__conversation > .message-list { flex: 1; }
@@ -17,8 +17,13 @@
   &__composer-area { flex: 0 0 auto; width: 100%; min-width: 0; }
   &__decisions { max-width: 920px; max-height: 45vh; margin: 0 auto; padding: 0 clamp(20px, 5vw, 70px); overflow-y: auto; &:not(:empty) { margin-bottom: 10px; } }
 }
+/* The topics keep their width: the conversation uncovers them, and covers them back before they are hidden. */
+@media (min-width: 721px) {
+  .topic-list { width: var(--topics-width); transition: visibility 0s; }
+  .round-table--left-collapsed .topic-list { visibility: hidden; transition-delay: .55s; }
+}
 @media (min-width: 721px) and (max-width: 1180px) {
-  .round-table { --left: 230px; --right: 96px; }
+  .round-table { --topics-width: 230px; --right: 96px; }
   .round-table.round-table--left-collapsed { --left: 0px; }
   .round-table:not(.round-table--right-collapsed) .agent-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: min(400px, 78%); box-shadow: -18px 0 42px rgba(20, 33, 29, .16); }
   .round-table__conversation { grid-column: 2; }
