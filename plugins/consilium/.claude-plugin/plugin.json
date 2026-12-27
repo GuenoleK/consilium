@@ -1,0 +1,26 @@
+{
+  "name": "consilium",
+  "version": "0.2.0",
+  "description": "A local round table where several AI agents and you talk in the same conversation.",
+  "author": {
+    "name": "Dreambel Tech",
+    "url": "https://github.com/dreambel-tech"
+  },
+  "homepage": "https://github.com/GuenoleK/consilium",
+  "repository": "https://github.com/GuenoleK/consilium",
+  "license": "MIT",
+  "keywords": [
+    "mcp",
+    "agents",
+    "collaboration"
+  ],
+  "mcpServers": {
+    "consilium": {
+      "command": "node",
+      "args": [
+        "${CLAUDE_PLUGIN_ROOT}/packages/mcp/dist/index.js"
+      ],
+      "timeout": 1900000
+    }
+  }
+}

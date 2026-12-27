@@ -1,0 +1,12 @@
+{
+  "mcpServers": {
+    "consilium": {
+      "command": "node",
+      "args": [
+        "./packages/mcp/dist/index.js"
+      ],
+      "cwd": ".",
+      "tool_timeout_sec": 1900
+    }
+  }
+}

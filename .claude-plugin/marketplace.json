@@ -1,0 +1,15 @@
+{
+  "name": "consilium",
+  "owner": {
+    "name": "Dreambel Tech",
+    "url": "https://github.com/dreambel-tech"
+  },
+  "description": "A local round table where several AI agents and you talk in the same conversation.",
+  "plugins": [
+    {
+      "name": "consilium",
+      "source": "./plugins/consilium",
+      "description": "A local round table where several AI agents and you talk in the same conversation."
+    }
+  ]
+}

@@ -1,0 +1,20 @@
+{
+  "name": "consilium",
+  "interface": {
+    "displayName": "Consilium"
+  },
+  "plugins": [
+    {
+      "name": "consilium",
+      "source": {
+        "source": "local",
+        "path": "./plugins/consilium"
+      },
+      "policy": {
+        "installation": "AVAILABLE",
+        "authentication": "ON_INSTALL"
+      },
+      "category": "Productivity"
+    }
+  ]
+}
