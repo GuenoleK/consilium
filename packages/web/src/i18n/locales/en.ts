@@ -155,7 +155,7 @@ export const en = {
   },
 
   agentPanel: {
-    directory: "All agents and rooms",
+    tabs: { label: "Table details", tasks: "Tasks", agents: "Agents" },
     header: {
       eyebrow: "Around the table",
       participants: { one: "{count} participant connected", other: "{count} participants connected" },
@@ -167,21 +167,20 @@ export const en = {
       anotherConversation: "another conversation",
       delete: "Delete {name}",
       disconnect: "Disconnect {name}",
-      removeFromRoom: "Remove {name} from this room",
+      removeFromRoom: "Remove {name} from this topic",
     },
     free: {
-      label: "Unassigned",
-      empty: "No agent is currently outside a room.",
+      label: "Not in any topic",
     },
     rooms: {
-      label: "Rooms",
+      label: "By topic",
       empty: "No open conversation.",
-      emptyRoom: "No agent around this room. Add one with the + button.",
+      emptyRoom: "No agent in this topic. Add one with the + button.",
       agentCount: { one: "{count} agent", other: "{count} agents" },
     },
     sort: {
-      label: "Organize rooms",
-      heading: "Sort rooms by",
+      label: "Organize topics",
+      heading: "Sort topics by",
       alphabetical: "Alphabetical",
       chronological: "Chronological",
       custom: "Manual order",
@@ -193,7 +192,7 @@ export const en = {
     addShort: "Add an agent",
     allParticipating: "All declared agents are already participating",
     menu: "Declared agents to add",
-    label: "Add to this room",
+    label: "Add to this topic",
     error: "Unable to add right now.",
   },
 
@@ -403,27 +402,18 @@ export const en = {
   },
 
   taskQueue: {
-    header: {
-      title: "Tasks",
-      count: "{count} in this topic",
-      pending: { one: "{count} decision", other: "{count} decisions" },
-      create: "Create a task",
-    },
+    create: "New task",
+    empty: "No task in progress.",
     form: {
       title: "Task title",
       description: "Expected outcome and constraints",
       unassigned: "Unassigned agent",
+      assignee: "Assigned agent",
       submit: "Create task",
     },
     sections: {
-      active: "Active tasks",
-      completed: "Completed tasks",
-      archived: "Archived tasks",
-    },
-    empty: {
-      active: "No active tasks. Create one to delegate work to an agent.",
-      completed: "No completed tasks.",
-      archived: "No archived tasks.",
+      completed: "Completed",
+      archived: "Archived",
     },
   },
 

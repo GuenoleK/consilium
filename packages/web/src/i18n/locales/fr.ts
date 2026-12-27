@@ -153,7 +153,7 @@ export const fr: Translations = {
   },
 
   agentPanel: {
-    directory: "Tous les agents et les rooms",
+    tabs: { label: "Détails de la table", tasks: "Tâches", agents: "Agents" },
     header: {
       eyebrow: "Autour de la table",
       participants: { one: "{count} participant connecté", other: "{count} participants connectés" },
@@ -165,21 +165,20 @@ export const fr: Translations = {
       anotherConversation: "une autre conversation",
       delete: "Supprimer {name}",
       disconnect: "Déconnecter {name}",
-      removeFromRoom: "Retirer {name} de cette room",
+      removeFromRoom: "Retirer {name} de ce sujet",
     },
     free: {
-      label: "Libres",
-      empty: "Aucun agent n’est actuellement sans room.",
+      label: "Sans sujet",
     },
     rooms: {
-      label: "Rooms",
+      label: "Par sujet",
       empty: "Aucune conversation ouverte.",
-      emptyRoom: "Aucun agent autour de cette room. Ajoutez-en un avec le bouton +.",
+      emptyRoom: "Aucun agent dans ce sujet. Ajoutez-en un avec le bouton +.",
       agentCount: { one: "{count} agent", other: "{count} agents" },
     },
     sort: {
-      label: "Organiser les rooms",
-      heading: "Trier les rooms par",
+      label: "Organiser les sujets",
+      heading: "Trier les sujets par",
       alphabetical: "Alphabétique",
       chronological: "Chronologique",
       custom: "Ordre manuel",
@@ -191,7 +190,7 @@ export const fr: Translations = {
     addShort: "Ajouter un agent",
     allParticipating: "Tous les agents déclarés participent déjà",
     menu: "Agents déclarés à ajouter",
-    label: "Ajouter à cette room",
+    label: "Ajouter à ce sujet",
     error: "Ajout impossible pour le moment.",
   },
 
@@ -401,27 +400,18 @@ export const fr: Translations = {
   },
 
   taskQueue: {
-    header: {
-      title: "Tâches",
-      count: "{count} dans ce sujet",
-      pending: { one: "{count} décision", other: "{count} décisions" },
-      create: "Créer une tâche",
-    },
+    create: "Nouvelle tâche",
+    empty: "Aucune tâche en cours.",
     form: {
       title: "Titre de la tâche",
       description: "Résultat attendu et contraintes",
       unassigned: "Agent non assigné",
+      assignee: "Agent assigné",
       submit: "Créer la tâche",
     },
     sections: {
-      active: "Tâches actives",
-      completed: "Tâches terminées",
-      archived: "Tâches archivées",
-    },
-    empty: {
-      active: "Aucune tâche active. Créez-en une pour déléguer un travail à un agent.",
-      completed: "Aucune tâche terminée.",
-      archived: "Aucune tâche archivée.",
+      completed: "Terminées",
+      archived: "Archivées",
     },
   },
 
