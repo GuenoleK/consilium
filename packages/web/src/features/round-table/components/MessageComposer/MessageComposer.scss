@@ -17,6 +17,7 @@
     &--sending .icon { animation: message-composer-send 600ms cubic-bezier(.4, 0, .2, 1) infinite; }
   }
   &__limit--error { color: var(--cs-color-accent-strong) !important; }
+  &__error { display: flex; align-items: center; gap: 6px; margin: 2px 12px 4px; padding: 7px 10px; border-radius: 8px; background: var(--cs-color-accent-soft); color: var(--cs-color-accent-strong); font-size: 11px; .icon { flex: 0 0 auto; font-size: 16px; } }
   > small { display: block; max-width: 780px; margin: 8px auto 0; color: var(--cs-color-text-muted); font-size: 9px; text-align: center; }
 }
 @media (max-width: 720px) {

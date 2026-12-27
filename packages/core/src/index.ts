@@ -1,5 +1,13 @@
 import { z } from "zod";
 
+export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
+export const agentIdSchema = z.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
+export const MAX_ATTACHMENT_MB = 25;
+export const MAX_ATTACHMENT_BYTES = MAX_ATTACHMENT_MB * 1024 * 1024;
+export const MAX_TOPIC_TITLE_LENGTH = 120;
+export const MAX_TOPIC_DESCRIPTION_LENGTH = 500;
+export const MAX_MESSAGE_BODY_LENGTH = 100_000;
+
 export const participantKindSchema = z.enum(["human", "agent", "system"]);
 export const agentStatusSchema = z.enum(["online", "listening", "working", "away", "offline"]);
 export const agentPresenceStaleAfterMs = 90_000;
@@ -138,6 +146,20 @@ export type ApprovalRequest = z.infer<typeof approvalRequestSchema>;
 export type AuthorizationRequest = z.infer<typeof authorizationRequestSchema>;
 export type TaskStatus = z.infer<typeof taskStatusSchema>;
 export type RiskLevel = z.infer<typeof riskLevelSchema>;
+
+export type ConsiliumEventType = "topics" | "messages" | "agents" | "tasks" | "authorizations";
+
+export interface ConsiliumEvent {
+  type: ConsiliumEventType;
+  topicId?: string;
+  at: string;
+}
+
+export interface MessageSearchResult {
+  message: Message;
+  topicTitle: string;
+  topicMentionKey: string;
+}
 
 export interface ConsiliumSnapshot {
   topics: Topic[];

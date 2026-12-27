@@ -1,4 +1,5 @@
-import ReactMarkdown from "react-markdown";
+import { memo, useMemo, useRef } from "react";
+import ReactMarkdown, { type Components } from "react-markdown";
 import remarkGfm from "remark-gfm";
 import type { TopicReference } from "@consilium/core";
 import "./RichText.scss";
@@ -15,6 +16,8 @@ const ignoredMentionParents = new Set(["a", "code", "pre"]);
 const mentionPattern = /(?<![\p{L}\p{N}._-])(@(?:[\p{L}\p{N}_-]+|\[[^\]\r\n]{1,80}\]))/gu;
 const exactMentionPattern = /^@(?:[\p{L}\p{N}_-]+|\[[^\]\r\n]{1,80}\])$/u;
 const topicReferencePattern = /(?<![\p{L}\p{N}._-])(#[\p{L}\p{N}_-]+)/gu;
+const emptyReferences = new Map<string, TopicReference>();
+const remarkPlugins = [remarkGfm];
 
 function decorateMentions(node: SyntaxNode) {
   if (!node.children || ignoredMentionParents.has(node.tagName || "")) return;
@@ -67,32 +70,54 @@ function decorateTopicReferences(node: SyntaxNode, references: Map<string, Topic
   node.children = children;
 }
 
-export function RichText({ children, topicReferences = [], onTopicReference }: { children: string; topicReferences?: TopicReference[]; onTopicReference?: (topicId: string) => void }) {
-  const references = new Map(topicReferences.map((reference) => [reference.mentionKey.toLowerCase(), reference]));
+export const RichText = memo(function RichText({
+  children,
+  topicReferences = [],
+  onTopicReference,
+}: {
+  children: string;
+  topicReferences?: TopicReference[];
+  onTopicReference?: (topicId: string) => void;
+}) {
+  const onTopicReferenceRef = useRef(onTopicReference);
+  onTopicReferenceRef.current = onTopicReference;
+
+  const references = useMemo(
+    () => (topicReferences.length ? new Map(topicReferences.map((reference) => [reference.mentionKey.toLowerCase(), reference])) : emptyReferences),
+    [topicReferences],
+  );
+
+  const rehypePlugins = useMemo(
+    () => [rehypeMentions, () => (tree: SyntaxNode) => decorateTopicReferences(tree, references)],
+    [references],
+  );
+
+  const components = useMemo<Components>(() => ({
+    a: ({ children: linkChildren, href, ...props }) => {
+      const topicIdValue = (props as Record<string, unknown>)["data-topic-id"];
+      const topicId = typeof topicIdValue === "string" ? topicIdValue : undefined;
+      return <a
+        {...props}
+        href={href}
+        target={topicId ? undefined : "_blank"}
+        rel={topicId ? undefined : "noreferrer"}
+        onClick={(event) => {
+          if (!topicId || !onTopicReferenceRef.current) return;
+          event.preventDefault();
+          onTopicReferenceRef.current(topicId);
+        }}
+      >{linkChildren}</a>;
+    },
+    img: ({ alt, ...props }) => <img {...props} alt={alt || ""} loading="lazy" referrerPolicy="no-referrer" />,
+  }), []);
+
   return <div className="rich-text">
     <ReactMarkdown
-      remarkPlugins={[remarkGfm]}
-      rehypePlugins={[rehypeMentions, () => (tree: SyntaxNode) => decorateTopicReferences(tree, references)]}
-      components={{
-        a: ({ children: linkChildren, href, ...props }) => {
-          const topicIdValue = (props as Record<string, unknown>)["data-topic-id"];
-          const topicId = typeof topicIdValue === "string" ? topicIdValue : undefined;
-          return <a
-            {...props}
-            href={href}
-            target={topicId ? undefined : "_blank"}
-            rel={topicId ? undefined : "noreferrer"}
-            onClick={(event) => {
-              if (!topicId || !onTopicReference) return;
-              event.preventDefault();
-              onTopicReference(topicId);
-            }}
-          >{linkChildren}</a>;
-        },
-        img: ({ alt, ...props }) => <img {...props} alt={alt || ""} loading="lazy" referrerPolicy="no-referrer" />,
-      }}
+      remarkPlugins={remarkPlugins}
+      rehypePlugins={rehypePlugins}
+      components={components}
     >
       {children}
     </ReactMarkdown>
   </div>;
-}
+});

@@ -1,28 +1,13 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Message } from "@consilium/core";
-import { api } from "../../../../core/api";
-import { useTranslation, type Translate } from "../../../../i18n";
-import { Icon } from "../../../../shared/components/Icon/Icon";
-import { RichText } from "../../../../shared/components/RichText/RichText";
-import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
-import { formatFileSize } from "../../../../shared/utils/formatFileSize";
+import { useTranslation } from "../../../../i18n";
 import { AgentTypingIndicator } from "../AgentTypingIndicator/AgentTypingIndicator";
-import { MediaGallery } from "./MediaGallery";
+import { formatMessageDayLabel, localDayKey } from "./groupMessageDates";
+import { MessageItem } from "./MessageItem";
 import "./MessageList.scss";
-const formatTime = (value: string, locale: string) => new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
-const fileExtension = (name: string, fallback: string) => name.includes(".") ? name.split(".").pop()?.toUpperCase() : fallback;
+
 const REPLY_TARGET_HIGHLIGHT_DURATION = 1800;
-const renderAttachment = (attachment: Message["attachments"][number], t: Translate, locale: string) => {
-  if (attachment.mediaType.startsWith("image/") || attachment.mediaType.startsWith("video/")) return null;
-  const url = api.attachmentUrl(attachment.id);
-  if (attachment.mediaType.startsWith("audio/")) return <div className="message-list__media"><audio src={url} controls preload="metadata" /><a href={url} target="_blank" rel="noreferrer">{attachment.name}</a></div>;
-  return <a className="message-list__file" href={api.attachmentUrl(attachment.id, true)} download title={t("messageList.download", { name: attachment.name })}>
-    <Icon name="draft" />
-    <strong>{attachment.name}</strong>
-    <span><small>{fileExtension(attachment.name, t("common.fileKind.file"))}</small><small>{formatFileSize(attachment.size, t, locale)}</small></span>
-    <Icon name="download" />
-  </a>;
-};
+
 const copyRenderedRichText = (element: HTMLElement) => {
   const selection = window.getSelection();
   if (!selection) return false;
@@ -78,17 +63,28 @@ const copyRichText = async (element: HTMLElement, fallback: string) => {
 
 type CopyFeedback = { messageId: string; status: "copied" | "failed" };
 
-export const MessageList = memo(function MessageList({ messages, typingAgents, hasMoreBefore, loadingOlder, onLoadOlder, onReply, onOpenTopic }: {
+export const MessageList = memo(function MessageList({
+  messages,
+  typingAgents,
+  hasMoreBefore,
+  loadingOlder,
+  jumpToMessageId,
+  onJumpHandled,
+  onLoadOlder,
+  onReply,
+  onOpenTopic,
+}: {
   messages: Message[];
   typingAgents: Agent[];
   hasMoreBefore: boolean;
   loadingOlder: boolean;
+  jumpToMessageId?: string;
+  onJumpHandled?: () => void;
   onLoadOlder: () => Promise<void>;
   onReply: (message: Message) => void;
   onOpenTopic: (topicId: string) => void;
 }) {
   const { t, locale } = useTranslation();
-  const displayName = useAuthorName();
   const listRef = useRef<HTMLDivElement>(null);
   const shouldFollowRef = useRef(true);
   const knownMessageIdsRef = useRef<Set<string>>(new Set());
@@ -168,6 +164,12 @@ export const MessageList = memo(function MessageList({ messages, typingAgents, h
   }, [scrollToMessage]);
 
   useEffect(() => {
+    if (!jumpToMessageId) return;
+    jumpToMessage(jumpToMessageId);
+    onJumpHandled?.();
+  }, [jumpToMessage, jumpToMessageId, onJumpHandled]);
+
+  useEffect(() => {
     if (!pendingReplyTargetId) return;
     if (scrollToMessage(pendingReplyTargetId)) {
       setPendingReplyTargetId(undefined);
@@ -190,7 +192,7 @@ export const MessageList = memo(function MessageList({ messages, typingAgents, h
     if (messages.length === 0) setPendingReplyTargetId(undefined);
   }, [messages.length]);
 
-  const copyMessage = async (message: Message) => {
+  const copyMessage = useCallback(async (message: Message) => {
     const bodyElement = bodyRefs.current.get(message.id);
     if (!bodyElement || !message.body) return;
 
@@ -202,7 +204,20 @@ export const MessageList = memo(function MessageList({ messages, typingAgents, h
     }
     if (copyFeedbackTimerRef.current) window.clearTimeout(copyFeedbackTimerRef.current);
     copyFeedbackTimerRef.current = window.setTimeout(() => setCopyFeedback(undefined), 1800);
-  };
+  }, []);
+
+  const setArticleRef = useCallback((messageId: string, element: HTMLElement | null) => {
+    if (element) messageRefs.current.set(messageId, element);
+    else messageRefs.current.delete(messageId);
+  }, []);
+
+  const setBodyRef = useCallback((messageId: string, element: HTMLDivElement | null) => {
+    if (element) bodyRefs.current.set(messageId, element);
+    else bodyRefs.current.delete(messageId);
+  }, []);
+
+  const nowDate = new Date();
+  const dayLabels = { today: t("messageList.today"), yesterday: t("messageList.yesterday") };
 
   return <div
     className="message-list"
@@ -212,47 +227,27 @@ export const MessageList = memo(function MessageList({ messages, typingAgents, h
       shouldFollowRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     }}
   >
-    <div className="message-list__day"><span>{t("messageList.today")}</span></div>
     {hasMoreBefore && <div className="message-list__history"><button type="button" onClick={loadOlder} disabled={loadingOlder}>{loadingOlder ? t("messageList.loading") : t("messageList.loadOlder")}</button></div>}
-    {messages.map((message) => <article
-      className={`message-list__message message-list__message--${message.authorKind}${message.id === enteringMessageId ? " message-list__message--entering" : ""}${message.id === highlightedMessageId ? " message-list__message--highlighted" : ""}`}
-      key={message.id}
-      ref={(element) => {
-        if (element) messageRefs.current.set(message.id, element);
-        else messageRefs.current.delete(message.id);
-      }}
-      tabIndex={-1}
-    >
-      <div className="message-list__avatar">{displayName(message).slice(0, 2).toUpperCase()}</div>
-      <div className="message-list__content">
-        <header><strong>{displayName(message)}</strong><span>{formatTime(message.createdAt, locale)}</span>{message.authorKind === "agent" && <em>{t("messageList.agentBadge")}</em>}</header>
-        {message.replyTo && <button
-          className="message-list__reply"
-          type="button"
-          onClick={() => jumpToMessage(message.replyTo!.id)}
-          aria-label={t("messageList.reply.jumpLabel", { name: displayName(message.replyTo) })}
-          title={t("messageList.reply.jumpTitle")}
-        ><Icon name="reply" /><span><strong>{displayName(message.replyTo)}</strong><small>{message.replyTo.body || t("common.attachment")}</small></span></button>}
-        {message.attachments.length > 0 && <><MediaGallery attachments={message.attachments} /><div className="message-list__attachments">{message.attachments.filter((attachment) => !attachment.mediaType.startsWith("image/") && !attachment.mediaType.startsWith("video/")).map((attachment) => <div key={attachment.id}>{renderAttachment(attachment, t, locale)}</div>)}</div></>}
-        {message.body && <div
-          ref={(element) => {
-            if (element) bodyRefs.current.set(message.id, element);
-            else bodyRefs.current.delete(message.id);
-          }}
-          className="message-list__body"
-        ><RichText topicReferences={message.topicMentions} onTopicReference={onOpenTopic}>{message.body}</RichText></div>}
-        <div className="message-list__actions">
-          <button className="message-list__action message-list__reply-action" type="button" onClick={() => onReply(message)} aria-label={t("messageList.reply.actionLabel", { name: displayName(message) })}><Icon name="reply" />{t("messageList.reply.action")}</button>
-          {message.body && <button
-            className={`message-list__action message-list__copy-action${copyFeedback?.messageId === message.id ? ` message-list__copy-action--${copyFeedback.status}` : ""}`}
-            type="button"
-            onClick={() => void copyMessage(message)}
-            aria-label={copyFeedback?.messageId === message.id ? t(copyFeedback.status === "copied" ? "messageList.copy.copiedLabel" : "messageList.copy.failedLabel") : t("messageList.copy.label")}
-            title={copyFeedback?.messageId === message.id ? t(copyFeedback.status === "copied" ? "messageList.copy.copiedLabel" : "messageList.copy.failedLabel") : t("messageList.copy.title")}
-          ><Icon name={copyFeedback?.messageId === message.id && copyFeedback.status === "copied" ? "check" : "content_copy"} />{copyFeedback?.messageId === message.id ? t(copyFeedback.status === "copied" ? "messageList.copy.copied" : "messageList.copy.failed") : t("messageList.copy.action")}</button>}
-        </div>
-      </div>
-    </article>)}
+    {messages.map((message, index) => {
+      const currentDayKey = localDayKey(message.createdAt);
+      const previousDayKey = index > 0 ? localDayKey(messages[index - 1].createdAt) : undefined;
+      const showDaySeparator = currentDayKey !== previousDayKey;
+      return <div key={message.id}>
+        {showDaySeparator && <div className="message-list__day"><span>{formatMessageDayLabel(message.createdAt, nowDate, locale, dayLabels)}</span></div>}
+        <MessageItem
+          message={message}
+          entering={message.id === enteringMessageId}
+          highlighted={message.id === highlightedMessageId}
+          copyStatus={copyFeedback?.messageId === message.id ? copyFeedback.status : undefined}
+          setArticleRef={setArticleRef}
+          setBodyRef={setBodyRef}
+          onJumpToMessage={jumpToMessage}
+          onReply={onReply}
+          onCopy={(candidate) => void copyMessage(candidate)}
+          onOpenTopic={onOpenTopic}
+        />
+      </div>;
+    })}
     <AgentTypingIndicator agents={typingAgents} onHeightSettled={() => {
       const list = listRef.current;
       if (list && shouldFollowRef.current) list.scrollTop = list.scrollHeight;

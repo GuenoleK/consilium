@@ -1,17 +1,17 @@
 import { memo, useEffect, useRef, useState } from "react";
-import type { Agent, Message, Topic } from "@consilium/core";
+import { MAX_ATTACHMENT_BYTES, MAX_ATTACHMENT_MB, type Agent, type Message, type Topic } from "@consilium/core";
+import { ApiError } from "../../../../core/api";
 import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
 import { AttachmentList } from "./components/AttachmentList/AttachmentList";
-import { MentionSuggestions } from "./components/MentionSuggestions/MentionSuggestions";
+import { MentionSuggestions, type MentionSuggestion } from "./components/MentionSuggestions/MentionSuggestions";
 import { ConversationSuggestions } from "./components/ConversationSuggestions/ConversationSuggestions";
 import "./MessageComposer.scss";
 
 interface MentionContext { kind: "agent" | "topic"; start: number; end: number; query: string; }
+type SendErrorReason = "nonParticipant" | "generic";
 const connectedStatuses = new Set<Agent["status"]>(["online", "listening", "working"]);
-const maximumFileSizeMb = 25;
-const maximumFileSize = maximumFileSizeMb * 1024 * 1024;
 const draftDatabaseName = "consilium-composer-drafts";
 const draftStoreName = "drafts";
 
@@ -81,6 +81,7 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
   const [isSending, setIsSending] = useState(false);
   const [isDraggingFiles, setIsDraggingFiles] = useState(false);
   const [fileTooLarge, setFileTooLarge] = useState(false);
+  const [sendError, setSendError] = useState<SendErrorReason>();
   const [renderedReply, setRenderedReply] = useState<Message | undefined>(replyTo);
   const [isReplyLeaving, setIsReplyLeaving] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
@@ -89,10 +90,15 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
   const hasLocalChangesRef = useRef(false);
   const latestDraftRef = useRef<ComposerDraft>({ body, files });
   const draftLoadVersionRef = useRef(0);
-  const mentionAgents = agents
-    .filter((agent) => connectedStatuses.has(agent.status))
-    .filter((agent) => !mentionContext?.query || agent.id.includes(mentionContext.query) || agent.name.toLowerCase().includes(mentionContext.query))
-    .slice(0, 8);
+  const connectedAgents = agents.filter((agent) => connectedStatuses.has(agent.status));
+  const filteredMentionAgents = connectedAgents
+    .filter((agent) => !mentionContext?.query || agent.id.includes(mentionContext.query) || agent.name.toLowerCase().includes(mentionContext.query));
+  const includeAllMention = connectedAgents.length > 0
+    && (!mentionContext?.query || "all".includes(mentionContext.query) || "tous".includes(mentionContext.query));
+  const mentionSuggestions: MentionSuggestion[] = [
+    ...(includeAllMention ? [{ kind: "all" as const, id: "all" as const }] : []),
+    ...filteredMentionAgents.map((agent) => ({ kind: "agent" as const, id: agent.id, agent })),
+  ].slice(0, 8);
   const conversationSuggestions = topics
     .filter((topic) => topic.id !== topicId)
     .filter((topic) => !mentionContext?.query || topic.mentionKey.includes(mentionContext.query) || topic.title.toLowerCase().includes(mentionContext.query))
@@ -137,10 +143,11 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
   const markLocalChange = () => {
     hasLocalChangesRef.current = true;
     draftLoadVersionRef.current += 1;
+    setSendError(undefined);
   };
 
   const addFiles = (candidates: File[]) => {
-    const accepted = candidates.filter((file) => file.size <= maximumFileSize);
+    const accepted = candidates.filter((file) => file.size <= MAX_ATTACHMENT_BYTES);
     if (accepted.length) markLocalChange();
     setFiles((current) => [...current, ...accepted]);
     setFileTooLarge(accepted.length !== candidates.length);
@@ -162,10 +169,10 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
     setMentionContext(match ? { kind: match[1] === "@" ? "agent" : "topic", start: cursor - match[2].length - 1, end: cursor, query: match[2].toLowerCase() } : undefined);
     setActiveMentionIndex(0);
   };
-  const selectMention = (agent: Agent) => {
+  const selectMention = (suggestion: MentionSuggestion) => {
     if (!mentionContext) return;
-    const nextBody = `${body.slice(0, mentionContext.start)}@${agent.id} ${body.slice(mentionContext.end)}`;
-    const cursor = mentionContext.start + agent.id.length + 2;
+    const nextBody = `${body.slice(0, mentionContext.start)}@${suggestion.id} ${body.slice(mentionContext.end)}`;
+    const cursor = mentionContext.start + suggestion.id.length + 2;
     markLocalChange();
     setBody(nextBody);
     setMentionContext(undefined);
@@ -186,10 +193,10 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
       textareaRef.current?.setSelectionRange(cursor, cursor);
     });
   };
-  const activeSuggestions = mentionContext?.kind === "topic" ? conversationSuggestions : mentionAgents;
+  const activeSuggestions = mentionContext?.kind === "topic" ? conversationSuggestions : mentionSuggestions;
   const activeSuggestionId = mentionContext?.kind === "topic"
     ? conversationSuggestions[activeMentionIndex]?.mentionKey
-    : mentionAgents[activeMentionIndex]?.id;
+    : mentionSuggestions[activeMentionIndex]?.id;
   const submit = async () => {
     if (isSubmittingRef.current || isSending || (!body.trim() && !files.length)) return;
     isSubmittingRef.current = true;
@@ -197,6 +204,7 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
     let sent = false;
     draftLoadVersionRef.current += 1;
     setMentionContext(undefined);
+    setSendError(undefined);
     setIsSending(true);
     try {
       // Give the browser one frame to render the sending state before uploading large media.
@@ -211,6 +219,9 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
       sent = true;
       const remainingFeedbackTime = Math.max(0, 450 - (Date.now() - startedAt));
       if (remainingFeedbackTime) await new Promise((resolve) => window.setTimeout(resolve, remainingFeedbackTime));
+    } catch (error) {
+      if (error instanceof ApiError && /not participating/i.test(error.message)) setSendError("nonParticipant");
+      else setSendError("generic");
     } finally {
       isSubmittingRef.current = false;
       setIsSending(false);
@@ -263,7 +274,7 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
             if (event.key === "Enter" || event.key === "Tab") {
               event.preventDefault();
               if (mentionContext.kind === "topic") selectTopic(conversationSuggestions[activeMentionIndex]);
-              else selectMention(mentionAgents[activeMentionIndex]);
+              else selectMention(mentionSuggestions[activeMentionIndex]);
               return;
             }
             if (event.key === "Escape") { event.preventDefault(); setMentionContext(undefined); return; }
@@ -280,13 +291,14 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
         aria-controls={mentionContext && activeSuggestions.length ? (mentionContext.kind === "topic" ? "conversation-suggestions" : "mention-suggestions") : undefined}
         aria-activedescendant={mentionContext && activeSuggestions.length ? (mentionContext.kind === "topic" ? `conversation-option-${activeSuggestionId}` : `mention-option-${activeSuggestionId}`) : undefined}
       />
-      {mentionContext?.kind === "agent" && mentionAgents.length > 0 && <MentionSuggestions agents={mentionAgents} activeIndex={activeMentionIndex} onSelect={selectMention} />}
+      {sendError && <p className="message-composer__error" role="alert"><Icon name="error" />{t(sendError === "nonParticipant" ? "messageComposer.errors.nonParticipant" : "messageComposer.errors.sendFailed")}</p>}
+      {mentionContext?.kind === "agent" && mentionSuggestions.length > 0 && <MentionSuggestions suggestions={mentionSuggestions} activeIndex={activeMentionIndex} onSelect={selectMention} />}
       {mentionContext?.kind === "topic" && conversationSuggestions.length > 0 && <ConversationSuggestions topics={conversationSuggestions} activeIndex={activeMentionIndex} onSelect={selectTopic} />}
       <input ref={inputRef} className="message-composer__file-input" type="file" multiple accept="image/*,video/*,audio/*,.pdf,.txt,.md,.json" onChange={(event) => { addFiles(Array.from(event.target.files || [])); event.target.value = ""; }} />
       {isDraggingFiles && <div className="message-composer__drop-hint"><Icon name="upload_file" />{t("messageComposer.dropHint")}</div>}
       <div className="message-composer__tools">
         <button type="button" disabled={isSending} onClick={() => inputRef.current?.click()} aria-label={t("messageComposer.attach")}><Icon name="add" /></button>
-        <span className={fileTooLarge ? "message-composer__limit message-composer__limit--error" : "message-composer__limit"} role={fileTooLarge ? "alert" : undefined}>{isSending ? t(files.length ? "messageComposer.status.sendingMedia" : "messageComposer.status.sending") : t(fileTooLarge ? "messageComposer.fileTooLarge" : "messageComposer.limit", { size: maximumFileSizeMb })}</span>
+        <span className={fileTooLarge ? "message-composer__limit message-composer__limit--error" : "message-composer__limit"} role={fileTooLarge ? "alert" : undefined}>{isSending ? t(files.length ? "messageComposer.status.sendingMedia" : "messageComposer.status.sending") : t(fileTooLarge ? "messageComposer.fileTooLarge" : "messageComposer.limit", { size: MAX_ATTACHMENT_MB })}</span>
         <button type="button" className={`message-composer__send${isSending ? " message-composer__send--sending" : ""}`} disabled={(!body.trim() && !files.length) || disabled || isSending} onClick={() => void submit()} aria-label={sendLabel} title={sendLabel} aria-busy={isSending}><Icon name="arrow_upward" /></button>
       </div>
     </div>

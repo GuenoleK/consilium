@@ -1,23 +1,17 @@
 import { serve } from "@hono/node-server";
 import { createHmac, timingSafeEqual } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { pathToFileURL } from "node:url";
 import { Hono } from "hono";
 
-const username = process.env.CONSILIUM_REMOTE_USER || "consilium";
-const defaultPasswordFile = "C:\\tmp\\consilium-remote\\password.txt";
-const passwordFile = process.env.CONSILIUM_REMOTE_PASSWORD_FILE || defaultPasswordFile;
-const password = process.env.CONSILIUM_REMOTE_PASSWORD
-  || (existsSync(passwordFile) ? readFileSync(passwordFile, "utf8").trim() : undefined);
-const port = Number(process.env.CONSILIUM_REMOTE_PORT || 8484);
 const loginPath = "/_consilium/login";
+const logoutPath = "/_consilium/logout";
 const sessionCookieName = "consilium_remote_session";
 const sessionDurationSeconds = 12 * 60 * 60;
-
-if (!password || password.length < 16) {
-  throw new Error("CONSILIUM_REMOTE_PASSWORD doit contenir au moins 16 caractères.");
-}
-
-const signSession = (expiresAt: number) => createHmac("sha256", password).update(String(expiresAt)).digest("base64url");
+const defaultMaxFailedAttempts = 10;
+const defaultWindowMs = 5 * 60 * 1000;
 
 const secureEqual = (expected: string, supplied: string) => {
   const expectedBuffer = Buffer.from(expected);
@@ -30,14 +24,6 @@ const readCookie = (cookieHeader: string | undefined, name: string) => cookieHea
   .map((part) => part.trim().split("=", 2))
   .find(([cookieName]) => cookieName === name)?.[1];
 
-const hasValidSession = (cookieHeader: string | undefined) => {
-  const session = readCookie(cookieHeader, sessionCookieName);
-  if (!session) return false;
-  const [expiresAtValue, signature] = session.split(".");
-  const expiresAt = Number(expiresAtValue);
-  return Number.isSafeInteger(expiresAt) && expiresAt > Date.now() && Boolean(signature) && secureEqual(signSession(expiresAt), signature);
-};
-
 const safeReturnTo = (value: string | undefined) => value && value.startsWith("/") && !value.startsWith("//") ? value : "/";
 const escapeHtml = (value: string) => value.replace(/[&<>"']/g, (character) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[character] || character);
 
@@ -49,6 +35,7 @@ const loginTexts = {
     eyebrow: "Remote access",
     intro: "Sign in to open this round table remotely.",
     invalidCredentials: "Incorrect username or password.",
+    tooManyAttempts: "Too many failed attempts. Wait a few minutes before trying again.",
     username: "Username",
     password: "Password",
     submit: "Open the table",
@@ -59,6 +46,7 @@ const loginTexts = {
     eyebrow: "Accès distant",
     intro: "Identifiez-vous pour ouvrir cette table ronde à distance.",
     invalidCredentials: "Identifiant ou mot de passe incorrect.",
+    tooManyAttempts: "Trop de tentatives infructueuses. Attendez quelques minutes avant de réessayer.",
     username: "Identifiant",
     password: "Mot de passe",
     submit: "Accéder à la table",
@@ -78,7 +66,13 @@ const pickLoginLanguage = (acceptLanguage: string | undefined): LoginLanguage =>
     preference.quality > 0 && preference.language in loginTexts)?.language ?? "en";
 };
 
-const loginPage = (language: LoginLanguage, returnTo: string, invalidCredentials = false, attemptedUsername = username) => {
+const loginPage = (
+  language: LoginLanguage,
+  returnTo: string,
+  defaultUsername: string,
+  errorMessage?: string,
+  attemptedUsername = defaultUsername,
+) => {
   const text = loginTexts[language];
   return `<!doctype html>
 <html lang="${language}">
@@ -112,7 +106,7 @@ const loginPage = (language: LoginLanguage, returnTo: string, invalidCredentials
       <header><div class="mark" aria-hidden="true">C</div><div><span>${text.eyebrow}</span><h1 id="remote-login-title">${text.title}</h1></div></header>
       <form method="post" action="${loginPath}" autocomplete="on">
         <p>${text.intro}</p>
-        ${invalidCredentials ? `<p class="error" role="alert">${text.invalidCredentials}</p>` : ""}
+        ${errorMessage ? `<p class="error" role="alert">${escapeHtml(errorMessage)}</p>` : ""}
         <input type="hidden" name="returnTo" value="${escapeHtml(returnTo)}">
         <label for="remote-username">${text.username}<input id="remote-username" name="username" type="text" autocomplete="username" autocapitalize="none" spellcheck="false" value="${escapeHtml(attemptedUsername)}" required autofocus></label>
         <label for="remote-password">${text.password}<input id="remote-password" name="password" type="password" autocomplete="current-password" required></label>
@@ -123,50 +117,146 @@ const loginPage = (language: LoginLanguage, returnTo: string, invalidCredentials
 </html>`;
 };
 
-const app = new Hono();
+export interface RemoteGatewayConfig {
+  username: string;
+  password: string;
+  apiPort: number;
+  webPort: number;
+  maxFailedAttempts?: number;
+  windowMs?: number;
+  fetchImpl?: typeof fetch;
+}
 
-app.post(loginPath, async (context) => {
-  const fields = new URLSearchParams(await context.req.text());
-  const suppliedUsername = fields.get("username") || "";
-  const suppliedPassword = fields.get("password") || "";
-  const returnTo = safeReturnTo(fields.get("returnTo") || undefined);
+export function createRemoteGatewayApp(config: RemoteGatewayConfig) {
+  const {
+    username,
+    password,
+    apiPort,
+    webPort,
+    maxFailedAttempts = defaultMaxFailedAttempts,
+    windowMs = defaultWindowMs,
+    fetchImpl = fetch,
+  } = config;
 
-  if (!secureEqual(username, suppliedUsername) || !secureEqual(password, suppliedPassword)) {
-    return context.html(loginPage(pickLoginLanguage(context.req.header("accept-language")), returnTo, true, suppliedUsername), 401);
+  if (!password || password.length < 16) {
+    throw new Error("CONSILIUM_REMOTE_PASSWORD must contain at least 16 characters.");
   }
 
-  const expiresAt = Date.now() + sessionDurationSeconds * 1000;
-  context.header("Set-Cookie", `${sessionCookieName}=${expiresAt}.${signSession(expiresAt)}; Max-Age=${sessionDurationSeconds}; Path=/; HttpOnly; Secure; SameSite=Strict`);
-  return context.redirect(returnTo, 303);
-});
+  const signSession = (expiresAt: number) => createHmac("sha256", password).update(String(expiresAt)).digest("base64url");
+  const hasValidSession = (cookieHeader: string | undefined) => {
+    const session = readCookie(cookieHeader, sessionCookieName);
+    if (!session) return false;
+    const [expiresAtValue, signature] = session.split(".");
+    const expiresAt = Number(expiresAtValue);
+    return Number.isSafeInteger(expiresAt) && expiresAt > Date.now() && Boolean(signature) && secureEqual(signSession(expiresAt), signature);
+  };
 
-app.use("*", async (context, next) => {
-  if (hasValidSession(context.req.header("cookie"))) return next();
+  const failedAttemptsByClient = new Map<string, number[]>();
+  const clientKey = (context: { req: { header: (name: string) => string | undefined } }) => {
+    const forwarded = context.req.header("cf-connecting-ip") || context.req.header("x-forwarded-for")?.split(",")[0];
+    return forwarded?.trim() || "local";
+  };
+  const recentFailures = (key: string, nowMs: number) => {
+    const recent = (failedAttemptsByClient.get(key) ?? []).filter((ts) => nowMs - ts < windowMs);
+    if (recent.length) failedAttemptsByClient.set(key, recent);
+    else failedAttemptsByClient.delete(key);
+    return recent;
+  };
+  const isHttpsRequest = (context: { req: { url: string; header: (name: string) => string | undefined } }) => {
+    const forwardedProto = context.req.header("x-forwarded-proto")?.toLowerCase();
+    return forwardedProto === "https" || new URL(context.req.url).protocol === "https:";
+  };
 
-  const sourceUrl = new URL(context.req.url);
-  const returnTo = `${sourceUrl.pathname}${sourceUrl.search}`;
-  if (context.req.method === "GET" && context.req.header("accept")?.includes("text/html")) return context.html(loginPage(pickLoginLanguage(context.req.header("accept-language")), returnTo), 401);
-  return context.text(loginTexts[pickLoginLanguage(context.req.header("accept-language"))].authenticationRequired, 401);
-});
+  const app = new Hono();
 
-app.all("*", async (context) => {
-  const sourceUrl = new URL(context.req.url);
-  const targetPort = sourceUrl.pathname.startsWith("/api/") ? 4337 : 5173;
-  const targetUrl = new URL(`${sourceUrl.pathname}${sourceUrl.search}`, `http://127.0.0.1:${targetPort}`);
-  const headers = new Headers(context.req.raw.headers);
-  headers.delete("cookie");
-  headers.delete("host");
-  headers.set("x-forwarded-host", sourceUrl.host);
-  headers.set("x-forwarded-proto", "https");
-  const method = context.req.method;
-  const response = await fetch(targetUrl, {
-    method,
-    headers,
-    body: method === "GET" || method === "HEAD" ? undefined : await context.req.arrayBuffer(),
-    redirect: "manual",
+  app.post(loginPath, async (context) => {
+    const language = pickLoginLanguage(context.req.header("accept-language"));
+    const text = loginTexts[language];
+    const fields = new URLSearchParams(await context.req.text());
+    const suppliedUsername = fields.get("username") || "";
+    const suppliedPassword = fields.get("password") || "";
+    const returnTo = safeReturnTo(fields.get("returnTo") || undefined);
+    const key = clientKey(context);
+    const nowMs = Date.now();
+    const attempts = recentFailures(key, nowMs);
+
+    if (attempts.length >= maxFailedAttempts) {
+      return context.html(loginPage(language, returnTo, username, text.tooManyAttempts, suppliedUsername), 429);
+    }
+
+    if (!secureEqual(username, suppliedUsername) || !secureEqual(password, suppliedPassword)) {
+      attempts.push(nowMs);
+      failedAttemptsByClient.set(key, attempts);
+      return context.html(loginPage(language, returnTo, username, text.invalidCredentials, suppliedUsername), 401);
+    }
+
+    failedAttemptsByClient.delete(key);
+    const expiresAt = nowMs + sessionDurationSeconds * 1000;
+    const secureAttribute = isHttpsRequest(context) ? "; Secure" : "";
+    context.header(
+      "Set-Cookie",
+      `${sessionCookieName}=${expiresAt}.${signSession(expiresAt)}; Max-Age=${sessionDurationSeconds}; Path=/; HttpOnly${secureAttribute}; SameSite=Strict`,
+    );
+    return context.redirect(returnTo, 303);
   });
-  return new Response(response.body, { status: response.status, headers: response.headers });
-});
 
-serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
-console.log(`Consilium remote gateway listening on http://127.0.0.1:${port}`);
+  app.post(logoutPath, (context) => {
+    const secureAttribute = isHttpsRequest(context) ? "; Secure" : "";
+    context.header("Set-Cookie", `${sessionCookieName}=; Max-Age=0; Path=/; HttpOnly${secureAttribute}; SameSite=Strict`);
+    return context.redirect("/", 303);
+  });
+
+  app.use("*", async (context, next) => {
+    if (hasValidSession(context.req.header("cookie"))) return next();
+
+    const sourceUrl = new URL(context.req.url);
+    const returnTo = `${sourceUrl.pathname}${sourceUrl.search}`;
+    const language = pickLoginLanguage(context.req.header("accept-language"));
+    if (context.req.method === "GET" && context.req.header("accept")?.includes("text/html")) {
+      return context.html(loginPage(language, returnTo, username), 401);
+    }
+    return context.text(loginTexts[language].authenticationRequired, 401);
+  });
+
+  app.all("*", async (context) => {
+    const sourceUrl = new URL(context.req.url);
+    const targetPort = sourceUrl.pathname.startsWith("/api/") ? apiPort : webPort;
+    const targetUrl = new URL(`${sourceUrl.pathname}${sourceUrl.search}`, `http://127.0.0.1:${targetPort}`);
+    const headers = new Headers(context.req.raw.headers);
+    headers.delete("cookie");
+    headers.delete("host");
+    headers.set("x-forwarded-host", sourceUrl.host);
+    headers.set("x-forwarded-proto", "https");
+    const method = context.req.method;
+    const response = await fetchImpl(targetUrl, {
+      method,
+      headers,
+      body: method === "GET" || method === "HEAD" ? undefined : await context.req.arrayBuffer(),
+      redirect: "manual",
+    });
+    return new Response(response.body, { status: response.status, headers: response.headers });
+  });
+
+  return app;
+}
+
+const isMainModule = Boolean(
+  process.argv[1] && import.meta.url === pathToFileURL(resolve(process.argv[1])).href,
+);
+
+if (isMainModule) {
+  const username = process.env.CONSILIUM_REMOTE_USER || "consilium";
+  const defaultPasswordFile = process.platform === "win32"
+    ? "C:\\tmp\\consilium-remote\\password.txt"
+    : join(tmpdir(), "consilium-remote", "password.txt");
+  const passwordFile = process.env.CONSILIUM_REMOTE_PASSWORD_FILE || defaultPasswordFile;
+  const password = process.env.CONSILIUM_REMOTE_PASSWORD
+    || (existsSync(passwordFile) ? readFileSync(passwordFile, "utf8").trim() : "");
+  const port = Number(process.env.CONSILIUM_REMOTE_PORT || 8484);
+  const apiPort = Number(process.env.CONSILIUM_PORT || 4337);
+  const webPort = Number(process.env.CONSILIUM_WEB_PORT || 5173);
+
+  const app = createRemoteGatewayApp({ username, password, apiPort, webPort });
+  serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
+  console.log(`Consilium remote gateway listening on http://127.0.0.1:${port}`);
+}

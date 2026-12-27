@@ -1,19 +1,138 @@
+import { existsSync } from "node:fs";
+import { readFile, stat } from "node:fs/promises";
+import { extname, join, resolve, sep } from "node:path";
 import { Hono } from "hono";
 import { cors } from "hono/cors";
+import { streamSSE } from "hono/streaming";
 import { z } from "zod";
-import { getRemoteAccessStatus } from "./remoteAccess.js";
+import {
+  agentIdSchema,
+  MAX_ATTACHMENT_BYTES,
+  MAX_MESSAGE_BODY_LENGTH,
+  MAX_TOPIC_DESCRIPTION_LENGTH,
+  MAX_TOPIC_TITLE_LENGTH,
+} from "@consilium/core";
 import { ConsiliumStore } from "./store.js";
 
-export const createApp = (store = new ConsiliumStore()) => {
-  const agentIdSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
+const safeInlineMediaTypes = new Set([
+  "image/png",
+  "image/jpeg",
+  "image/gif",
+  "image/webp",
+  "image/avif",
+  "application/pdf",
+]);
+
+const isSafeInlineMediaType = (mediaType: string) => {
+  const normalized = mediaType.split(";")[0]?.trim().toLowerCase() || "";
+  return safeInlineMediaTypes.has(normalized)
+    || normalized.startsWith("audio/")
+    || normalized.startsWith("video/");
+};
+
+const staticMimeTypes: Record<string, string> = {
+  ".html": "text/html; charset=utf-8",
+  ".js": "text/javascript; charset=utf-8",
+  ".mjs": "text/javascript; charset=utf-8",
+  ".css": "text/css; charset=utf-8",
+  ".json": "application/json; charset=utf-8",
+  ".svg": "image/svg+xml",
+  ".png": "image/png",
+  ".jpg": "image/jpeg",
+  ".jpeg": "image/jpeg",
+  ".webp": "image/webp",
+  ".gif": "image/gif",
+  ".ico": "image/x-icon",
+  ".woff": "font/woff",
+  ".woff2": "font/woff2",
+  ".ttf": "font/ttf",
+};
+
+export interface CreateAppOptions {
+  staticDir?: string;
+}
+
+export const createApp = (store = new ConsiliumStore(), options: CreateAppOptions = {}) => {
   const app = new Hono();
-  app.use("/api/*", cors({ origin: ["http://127.0.0.1:5173", "http://localhost:5173"] }));
+  const apiPort = Number(process.env.CONSILIUM_PORT || 4337);
+  const webPort = Number(process.env.CONSILIUM_WEB_PORT || 5173);
+  const allowedOrigins = Array.from(new Set([
+    `http://127.0.0.1:${webPort}`,
+    `http://localhost:${webPort}`,
+    `http://127.0.0.1:${apiPort}`,
+    `http://localhost:${apiPort}`,
+    "http://127.0.0.1:5173",
+    "http://localhost:5173",
+  ]));
+
+  app.onError((error, context) => {
+    if (error instanceof z.ZodError) {
+      return context.json({ error: "Validation failed", issues: error.issues }, 400);
+    }
+    if (error instanceof SyntaxError) {
+      return context.json({ error: "Invalid JSON body" }, 400);
+    }
+    if (error instanceof Error) {
+      if (/not found$/i.test(error.message)) {
+        return context.json({ error: error.message }, 404);
+      }
+      if (/(not participating|already|cannot be|does not cover)/i.test(error.message)) {
+        return context.json({ error: error.message }, 409);
+      }
+    }
+    console.error(error);
+    return context.json({ error: "Internal server error" }, 500);
+  });
+
+  app.use("/api/*", cors({ origin: allowedOrigins }));
   app.get("/api/health", (context) => context.json({ ok: true }));
-  app.get("/api/remote-access", async (context) => context.json(await getRemoteAccessStatus()));
+
+  app.get("/api/events", (context) => {
+    context.header("Cache-Control", "no-cache");
+    context.header("X-Accel-Buffering", "no");
+    return streamSSE(context, async (stream) => {
+      await stream.writeSSE({ event: "ready", data: JSON.stringify({ at: new Date().toISOString() }) });
+
+      let closed = false;
+      let writeTail = Promise.resolve();
+      const enqueue = (fn: () => Promise<void>) => {
+        if (closed) return;
+        writeTail = writeTail.then(fn, fn).catch(() => undefined);
+      };
+
+      const unsubscribe = store.subscribe((event) => {
+        enqueue(() => stream.writeSSE({ event: "update", data: JSON.stringify(event) }));
+      });
+      const keepalive = setInterval(() => {
+        enqueue(() => stream.writeSSE({ event: "ping", data: "" }));
+      }, 25_000);
+
+      await new Promise<void>((resolveAbort) => {
+        stream.onAbort(() => {
+          closed = true;
+          clearInterval(keepalive);
+          unsubscribe();
+          resolveAbort();
+        });
+      });
+    });
+  });
+
   app.get("/api/topics", async (context) => context.json(await store.listTopics()));
   app.post("/api/topics", async (context) => {
-    const input = z.object({ title: z.string().min(1), description: z.string().default("") }).parse(await context.req.json());
+    const input = z.object({
+      title: z.string().trim().min(1).max(MAX_TOPIC_TITLE_LENGTH),
+      description: z.string().trim().max(MAX_TOPIC_DESCRIPTION_LENGTH).default(""),
+    }).parse(await context.req.json());
     return context.json(await store.createTopic(input), 201);
+  });
+  app.patch("/api/topics/:id", async (context) => {
+    const input = z.object({
+      title: z.string().trim().min(1).max(MAX_TOPIC_TITLE_LENGTH).optional(),
+      description: z.string().trim().max(MAX_TOPIC_DESCRIPTION_LENGTH).optional(),
+    }).parse(await context.req.json());
+    const topic = await store.updateTopic(context.req.param("id"), input);
+    return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
   });
   app.post("/api/topics/:id/reset", async (context) => {
     const topic = await store.resetTopic(context.req.param("id"));
@@ -36,6 +155,26 @@ export const createApp = (store = new ConsiliumStore()) => {
       return context.json({ error: message }, message === "Topic not found" ? 404 : 409);
     }
   });
+  app.delete("/api/topics/:id/participants/:agentId", async (context) => {
+    const parsedId = agentIdSchema.safeParse(context.req.param("agentId"));
+    if (!parsedId.success) return context.json({ error: "Invalid agent id" }, 400);
+    return context.json(await store.removeParticipant(context.req.param("id"), parsedId.data));
+  });
+
+  app.get("/api/search", async (context) => {
+    const query = z.object({
+      q: z.string().trim().min(1).max(200),
+      topicId: z.string().trim().min(1).optional(),
+      limit: z.coerce.number().int().min(1).max(100).default(50),
+    }).safeParse({
+      q: context.req.query("q"),
+      topicId: context.req.query("topicId"),
+      limit: context.req.query("limit"),
+    });
+    if (!query.success) return context.json({ error: "Invalid search query" }, 400);
+    return context.json(await store.searchMessages(query.data.q, { topicId: query.data.topicId, limit: query.data.limit }));
+  });
+
   app.get("/api/topics/:id/messages", async (context) => {
     const before = context.req.query("before");
     const limit = context.req.query("limit");
@@ -51,8 +190,10 @@ export const createApp = (store = new ConsiliumStore()) => {
   });
   app.post("/api/topics/:id/messages", async (context) => {
     const input = z.object({
-      authorId: z.string().min(1), authorName: z.string().min(1),
-      authorKind: z.enum(["human", "agent", "system"]), body: z.string().min(1),
+      authorId: z.string().min(1),
+      authorName: z.string().min(1),
+      authorKind: z.enum(["human", "agent", "system"]),
+      body: z.string().min(1).max(MAX_MESSAGE_BODY_LENGTH),
       attachmentIds: z.array(z.string()).default([]),
       sessionId: z.string().trim().min(1).max(120).optional(),
       replyToId: z.string().optional(),
@@ -64,7 +205,8 @@ export const createApp = (store = new ConsiliumStore()) => {
         return context.json({ error: "Agent session is not the current owner; restart this Consilium MCP process and register the agent again" }, 409);
       }
     }
-    const replyToMessage = replyToId ? (await store.listMessages(context.req.param("id"))).find((message) => message.id === replyToId) : undefined;
+    const topicId = context.req.param("id");
+    const replyToMessage = replyToId ? await store.getMessage(topicId, replyToId) : undefined;
     if (replyToId && !replyToMessage) return context.json({ error: "Reply target not found in this topic" }, 404);
     const replyTo = replyToMessage && {
       id: replyToMessage.id,
@@ -73,31 +215,34 @@ export const createApp = (store = new ConsiliumStore()) => {
       authorKind: replyToMessage.authorKind,
       body: replyToMessage.body,
     };
-    try {
-      const message = await store.addMessage({ ...messageInput, attachments: [], replyTo, topicId: context.req.param("id") });
-      return context.json(attachmentIds.length ? await store.attachToMessage(message.id, attachmentIds) : message, 201);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const message = await store.addMessage({ ...messageInput, attachments: [], replyTo, topicId });
+    return context.json(attachmentIds.length ? await store.attachToMessage(message.id, attachmentIds) : message, 201);
   });
   app.post("/api/topics/:id/attachments", async (context) => {
     const body = await context.req.parseBody();
     const file = body.file;
     if (!(file instanceof File)) return context.json({ error: "A file is required" }, 400);
-    if (file.size > 25 * 1024 * 1024) return context.json({ error: "File exceeds 25 MB" }, 413);
+    if (file.size > MAX_ATTACHMENT_BYTES) return context.json({ error: "File exceeds 25 MB" }, 413);
     return context.json(await store.saveAttachment(context.req.param("id"), file), 201);
   });
   app.get("/api/attachments/:id", async (context) => {
     const found = await store.getAttachment(context.req.param("id"));
     if (!found) return context.json({ error: "Attachment not found" }, 404);
-    const disposition = context.req.query("download") === "1" ? "attachment" : "inline";
+    const wantInline = context.req.query("download") !== "1" && isSafeInlineMediaType(found.attachment.mediaType);
+    const disposition = wantInline ? "inline" : "attachment";
     return new Response(found.data, {
       headers: {
         "content-type": found.attachment.mediaType,
         "content-length": String(found.attachment.size),
         "content-disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(found.attachment.name)}`,
+        "x-content-type-options": "nosniff",
+        "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'",
       },
     });
+  });
+  app.delete("/api/attachments/:id", async (context) => {
+    const deleted = await store.deleteAttachment(context.req.param("id"));
+    return deleted ? context.body(null, 204) : context.json({ error: "Attachment not found" }, 404);
   });
   app.get("/api/topics/:id/authorizations", async (context) => context.json(await store.listAuthorizations(context.req.param("id"))));
   app.post("/api/topics/:id/authorizations", async (context) => {
@@ -113,21 +258,13 @@ export const createApp = (store = new ConsiliumStore()) => {
   });
   app.post("/api/authorizations/:id/resolve", async (context) => {
     const input = z.object({ decision: z.enum(["approved", "rejected"]), resolvedBy: z.string().min(1), decisionNote: z.string().max(2_000).optional() }).parse(await context.req.json());
-    try {
-      const authorization = await store.resolveAuthorization(context.req.param("id"), input);
-      return authorization ? context.json(authorization) : context.json({ error: "Authorization not found" }, 404);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const authorization = await store.resolveAuthorization(context.req.param("id"), input);
+    return authorization ? context.json(authorization) : context.json({ error: "Authorization not found" }, 404);
   });
   app.post("/api/authorizations/:id/consume", async (context) => {
     const input = z.object({ topicId: z.string().min(1), requestedBy: z.string().min(1), kind: z.string().min(1) }).parse(await context.req.json());
-    try {
-      const authorization = await store.consumeAuthorization(context.req.param("id"), input);
-      return authorization ? context.json(authorization) : context.json({ error: "Authorization not found" }, 404);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const authorization = await store.consumeAuthorization(context.req.param("id"), input);
+    return authorization ? context.json(authorization) : context.json({ error: "Authorization not found" }, 404);
   });
   app.get("/api/agents", async (context) => context.json(await store.listAgents()));
   app.post("/api/agents", async (context) => {
@@ -152,14 +289,10 @@ export const createApp = (store = new ConsiliumStore()) => {
     return agent ? context.json(agent) : context.json({ error: "Agent not found" }, 404);
   });
   app.delete("/api/agents/:id", async (context) => {
-    try {
-      const parsedId = agentIdSchema.safeParse(context.req.param("id"));
-      if (!parsedId.success) return context.json({ error: "Invalid agent id" }, 400);
-      const agent = await store.deleteAgent(parsedId.data);
-      return agent ? context.body(null, 204) : context.json({ error: "Agent not found" }, 404);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const parsedId = agentIdSchema.safeParse(context.req.param("id"));
+    if (!parsedId.success) return context.json({ error: "Invalid agent id" }, 400);
+    const agent = await store.deleteAgent(parsedId.data);
+    return agent ? context.body(null, 204) : context.json({ error: "Agent not found" }, 404);
   });
   app.get("/api/tasks", async (context) => context.json(await store.listTasks({
     topicId: context.req.query("topicId"),
@@ -179,12 +312,8 @@ export const createApp = (store = new ConsiliumStore()) => {
   });
   app.post("/api/tasks/:id/claim", async (context) => {
     const input = z.object({ agentId: z.string().min(1), workerId: z.string().optional() }).parse(await context.req.json());
-    try {
-      const task = await store.claimTask(context.req.param("id"), input.agentId, input.workerId);
-      return task ? context.json(task) : context.json({ error: "Task not found" }, 404);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const task = await store.claimTask(context.req.param("id"), input.agentId, input.workerId);
+    return task ? context.json(task) : context.json({ error: "Task not found" }, 404);
   });
   app.patch("/api/tasks/:id", async (context) => {
     const input = z.object({
@@ -212,12 +341,8 @@ export const createApp = (store = new ConsiliumStore()) => {
     const input = z.object({
       decision: z.enum(["approved", "rejected"]), resolvedBy: z.string().min(1), decisionNote: z.string().optional(),
     }).parse(await context.req.json());
-    try {
-      const result = await store.resolveApproval(context.req.param("taskId"), context.req.param("approvalId"), input);
-      return result ? context.json(result) : context.json({ error: "Task or approval not found" }, 404);
-    } catch (error) {
-      return context.json({ error: error instanceof Error ? error.message : String(error) }, 409);
-    }
+    const result = await store.resolveApproval(context.req.param("taskId"), context.req.param("approvalId"), input);
+    return result ? context.json(result) : context.json({ error: "Task or approval not found" }, 404);
   });
   app.post("/api/tasks/:id/cancel", async (context) => {
     const input = z.object({ requestedBy: z.string().min(1) }).parse(await context.req.json());
@@ -236,5 +361,52 @@ export const createApp = (store = new ConsiliumStore()) => {
     const deleted = await store.deleteTask(context.req.param("id"));
     return deleted ? context.body(null, 204) : context.json({ error: "Task not found" }, 404);
   });
+
+  if (options.staticDir && existsSync(options.staticDir)) {
+    const rootDir = resolve(options.staticDir);
+    const indexPath = join(rootDir, "index.html");
+
+    const serveStatic = async (filePath: string, headOnly: boolean, cacheControl: string) => {
+      const content = headOnly ? undefined : await readFile(filePath);
+      const mimeType = staticMimeTypes[extname(filePath).toLowerCase()] || "application/octet-stream";
+      return new Response(content ?? null, {
+        headers: {
+          "content-type": mimeType,
+          "cache-control": cacheControl,
+          "x-content-type-options": "nosniff",
+        },
+      });
+    };
+
+    app.get("*", async (context) => {
+      if (context.req.path.startsWith("/api/")) return context.json({ error: "Not found" }, 404);
+      let decodedPath: string;
+      try {
+        decodedPath = decodeURIComponent(context.req.path);
+      } catch {
+        return context.text("Bad Request", 400);
+      }
+      const relativePath = decodedPath.replace(/^\/+/, "") || "index.html";
+      const candidatePath = resolve(rootDir, relativePath);
+      if (candidatePath !== rootDir && !candidatePath.startsWith(`${rootDir}${sep}`)) {
+        return context.text("Forbidden", 403);
+      }
+      const headOnly = context.req.method === "HEAD";
+      try {
+        const info = await stat(candidatePath);
+        if (info.isFile()) {
+          const isImmutable = relativePath.startsWith("assets/");
+          return serveStatic(candidatePath, headOnly, isImmutable ? "public, max-age=31536000, immutable" : "no-cache");
+        }
+      } catch {
+        // Fall through to SPA fallback below.
+      }
+      if (!extname(relativePath) && existsSync(indexPath)) {
+        return serveStatic(indexPath, headOnly, "no-cache");
+      }
+      return context.text("Not Found", 404);
+    });
+  }
+
   return app;
 };
