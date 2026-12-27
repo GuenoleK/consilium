@@ -8,9 +8,10 @@
  * elapses, and prints one compact JSON result on stdout. Cursors are shared with the MCP server
  * through the per-agent cursor file, so post_message and wait_for_messages continue from here.
  */
-import type { ConsiliumTask, Message } from "@consilium/core";
+import { AGENT_ID_PATTERN, type ConsiliumTask, type Message } from "@consilium/core";
 import { parseArgs } from "node:util";
 import { ConsiliumClient } from "./client.js";
+import { EventWaiter } from "./eventWaiter.js";
 import { ListenerCursorFile, ListenerCursorStore } from "./listenerCursors.js";
 import { deliverBatches, pendingTasksFor, scanTopics, type TopicBatch } from "./listenerScan.js";
 import { wakeOnValues, type WakeOn } from "./listenerWake.js";
@@ -24,26 +25,28 @@ const { values } = parseArgs({
   },
 });
 
+const client = new ConsiliumClient();
+const eventWaiter = new EventWaiter(client.getBaseUrl());
+
 const fail = (reason: string): never => {
+  eventWaiter.close();
   process.stdout.write(`${JSON.stringify({ error: reason })}\n`);
   process.exit(2);
 };
 
 const agentId = values.agent?.trim().toLowerCase() || "";
-if (!/^[a-z0-9][a-z0-9_-]{0,31}$/.test(agentId)) fail("Usage: consilium-listen --agent <agentId> [--wake mentions|human|any] [--timeout seconds] [--topic topicId]");
+if (!AGENT_ID_PATTERN.test(agentId)) fail("Usage: consilium-listen --agent <agentId> [--wake mentions|human|any] [--timeout seconds] [--topic topicId]");
 if (!wakeOnValues.includes(values.wake as WakeOn)) fail(`--wake must be one of ${wakeOnValues.join(", ")}`);
 const wakeOn = values.wake as WakeOn;
 const timeoutSeconds = Number(values.timeout);
 if (!Number.isInteger(timeoutSeconds) || timeoutSeconds < 1 || timeoutSeconds > 86_400) fail("--timeout must be an integer between 1 and 86400 seconds");
 
-const client = new ConsiliumClient();
 const cursors = new ListenerCursorStore(new ListenerCursorFile());
 cursors.bind(agentId);
 cursors.begin();
 
-const pollIntervalMs = 1_000;
 const unavailableRetryMs = 3_000;
-const heartbeatIntervalMs = 20_000;
+const heartbeatIntervalMs = 5_000;
 const sleep = (ms: number) => new Promise((resolve) => setTimeout(resolve, Math.max(0, ms)));
 
 // The agent's context re-reads this output on every later turn: keep only what it acts on.
@@ -60,7 +63,8 @@ const slimMessage = (message: Message) => ({
 });
 const slimTask = ({ id, topicId, title, status, assignedAgentId }: ConsiliumTask) => ({ id, topicId, title, status, assignedAgentId });
 
-const finish = (output: Record<string, unknown>) => {
+const finish = (output: Record<string, unknown>): never => {
+  eventWaiter.close();
   process.stdout.write(`${JSON.stringify({ agentId, ...output, cursors: cursors.snapshot() })}\n`);
   process.exit(0);
 };
@@ -86,8 +90,10 @@ const deliver = async (batches: TopicBatch[], timedOut: boolean) => {
   finish({ timedOut, disconnected: false, topics: topicTitles, messages: messages.map(slimMessage), ...(omitted ? { omitted } : {}) });
 };
 
+eventWaiter.start();
 const deadline = Date.now() + timeoutSeconds * 1000;
 while (Date.now() < deadline) {
+  const seenVersion = eventWaiter.version();
   try {
     const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
     if (!agent) fail(`Agent ${agentId} is not registered. Call register_agent through the Consilium MCP first.`);
@@ -107,8 +113,11 @@ while (Date.now() < deadline) {
       await deliver([scan.woken], false);
     }
     const tasks = await pendingTasksFor(client, agentId);
-    if (tasks.length) finish({ timedOut: false, disconnected: false, messages: [], tasks: tasks.map(slimTask) });
-    await sleep(Math.min(pollIntervalMs, deadline - Date.now()));
+    if (tasks.length) {
+      await presence("working", scan.topics.find((topic) => topic.id === tasks[0].topicId));
+      finish({ timedOut: false, disconnected: false, messages: [], tasks: tasks.map(slimTask) });
+    }
+    await eventWaiter.waitForChange(deadline - Date.now(), undefined, seenVersion);
   } catch {
     serverUnavailable = true;
     await sleep(Math.min(unavailableRetryMs, deadline - Date.now()));

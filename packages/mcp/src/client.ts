@@ -1,9 +1,13 @@
-import type { Agent, Attachment, AuthorizationRequest, ConsiliumTask, Message, RiskLevel, TaskStatus, Topic } from "@consilium/core";
+import { MAX_ATTACHMENT_BYTES, type Agent, type Attachment, type AuthorizationRequest, type ConsiliumTask, type Message, type RiskLevel, type TaskStatus, type Topic } from "@consilium/core";
 import { readFile } from "node:fs/promises";
 import { basename } from "node:path";
 
 export class ConsiliumClient {
   constructor(private readonly baseUrl = process.env.CONSILIUM_API_URL || "http://127.0.0.1:4337") {}
+
+  getBaseUrl() {
+    return this.baseUrl;
+  }
 
   private async request<T>(path: string, init?: RequestInit): Promise<T> {
     const response = await fetch(`${this.baseUrl}${path}`, {
@@ -38,12 +42,15 @@ export class ConsiliumClient {
   }
   async uploadAttachment(topicId: string, filePath: string, mediaType?: string) {
     const data = await readFile(filePath);
-    if (data.byteLength > 25 * 1024 * 1024) throw new Error("File exceeds 25 MB");
+    if (data.byteLength > MAX_ATTACHMENT_BYTES) throw new Error("File exceeds 25 MB");
     const form = new FormData();
     form.set("file", new File([data], basename(filePath), { type: mediaType || "application/octet-stream" }));
     const response = await fetch(`${this.baseUrl}/api/topics/${topicId}/attachments`, { method: "POST", body: form });
     if (!response.ok) throw new Error(`Consilium API: ${response.status} ${await response.text()}`);
     return response.json() as Promise<Attachment>;
+  }
+  deleteAttachment(id: string) {
+    return this.request<void>(`/api/attachments/${id}`, { method: "DELETE" });
   }
   requestAuthorization(topicId: string, input: Pick<AuthorizationRequest, "kind" | "action" | "details" | "requestedBy" | "requestedByName">) {
     return this.request<AuthorizationRequest>(`/api/topics/${topicId}/authorizations`, { method: "POST", body: JSON.stringify(input) });
@@ -85,13 +92,10 @@ export class ConsiliumClient {
   requestApproval(id: string, input: { requestedBy: string; action: string; details: string; riskLevel: RiskLevel }) {
     return this.request<{ task: ConsiliumTask }>(`/api/tasks/${id}/approvals`, { method: "POST", body: JSON.stringify(input) });
   }
-  resolveApproval(taskId: string, approvalId: string, input: { decision: "approved" | "rejected"; resolvedBy: string; decisionNote?: string }) {
-    return this.request<{ task: ConsiliumTask }>(`/api/tasks/${taskId}/approvals/${approvalId}/resolve`, { method: "POST", body: JSON.stringify(input) });
-  }
   cancelTask(id: string, requestedBy: string) {
     return this.request<ConsiliumTask>(`/api/tasks/${id}/cancel`, { method: "POST", body: JSON.stringify({ requestedBy }) });
   }
-  async getAttachment(id: string): Promise<{ attachment: Attachment; base64: string }> {
+  async getAttachmentRaw(id: string): Promise<{ attachment: Attachment; data: Buffer }> {
     const response = await fetch(`${this.baseUrl}/api/attachments/${id}`);
     if (!response.ok) throw new Error(`Consilium API: ${response.status} ${await response.text()}`);
     const contentDisposition = response.headers.get("content-disposition") || "";
@@ -103,7 +107,11 @@ export class ConsiliumClient {
         mediaType: response.headers.get("content-type") || "application/octet-stream",
         size: data.length, createdAt: "",
       },
-      base64: data.toString("base64"),
+      data,
     };
+  }
+  async getAttachment(id: string): Promise<{ attachment: Attachment; base64: string }> {
+    const { attachment, data } = await this.getAttachmentRaw(id);
+    return { attachment, base64: data.toString("base64") };
   }
 }

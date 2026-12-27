@@ -53,12 +53,13 @@ const sortRooms = (rooms: RoomRecord[], preference: RoomPreference, locale: stri
   return sorted.sort(compareRoomTitle);
 };
 
-function AgentEntry({ agent, index, contextTopicId, onDisconnect, onDelete }: {
+function AgentEntry({ agent, index, contextTopicId, onDisconnect, onDelete, onRemoveFromRoom }: {
   agent: Agent;
   index: number;
   contextTopicId?: string;
   onDisconnect: (id: string) => void;
   onDelete: (id: string) => void;
+  onRemoveFromRoom?: () => void;
 }) {
   const { t } = useTranslation();
   const statusLabel = t(`agentStatus.${agent.status}`);
@@ -72,9 +73,12 @@ function AgentEntry({ agent, index, contextTopicId, onDisconnect, onDelete }: {
         {agent.status === "working" && <span className="agent-panel__thinking" aria-label={t("agentPanel.agents.thinking")}><i /><i /><i /></span>}
       </small>
     </div>
-    {agent.status === "offline"
-      ? <button className="agent-panel__delete" type="button" onClick={() => onDelete(agent.id)} aria-label={t("agentPanel.agents.delete", { name: agent.name })} title={t("agentPanel.agents.delete", { name: agent.name })}><Icon name="delete_forever" /></button>
-      : <button className="agent-panel__disconnect" type="button" onClick={() => onDisconnect(agent.id)} aria-label={t("agentPanel.agents.disconnect", { name: agent.name })} title={t("agentPanel.agents.disconnect", { name: agent.name })}><Icon name="link_off" /></button>}
+    <span className="agent-panel__agent-actions">
+      {onRemoveFromRoom && <button className="agent-panel__remove" type="button" onClick={onRemoveFromRoom} aria-label={t("agentPanel.agents.removeFromRoom", { name: agent.name })} title={t("agentPanel.agents.removeFromRoom", { name: agent.name })}><Icon name="person_remove" /></button>}
+      {agent.status === "offline"
+        ? <button className="agent-panel__delete" type="button" onClick={() => onDelete(agent.id)} aria-label={t("agentPanel.agents.delete", { name: agent.name })} title={t("agentPanel.agents.delete", { name: agent.name })}><Icon name="delete_forever" /></button>
+        : <button className="agent-panel__disconnect" type="button" onClick={() => onDisconnect(agent.id)} aria-label={t("agentPanel.agents.disconnect", { name: agent.name })} title={t("agentPanel.agents.disconnect", { name: agent.name })}><Icon name="link_off" /></button>}
+    </span>
   </div>;
 }
 
@@ -86,6 +90,7 @@ interface AgentPanelProps {
   onDisconnect: (id: string) => void;
   onDeleteAgent: (id: string) => void;
   onAddParticipant: (topicId: string, agentId: string) => Promise<void>;
+  onRemoveParticipant: (topicId: string, agentId: string) => Promise<void>;
   onRefreshAgents: () => Promise<void>;
   onCreateTask: (input: { title: string; description: string; assignedAgentId?: string }) => Promise<void>;
   onTaskInstruction: (taskId: string, body: string) => Promise<void>;
@@ -98,7 +103,7 @@ interface AgentPanelProps {
   onMobileClose?: () => void;
 }
 
-export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onResolveApproval, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, onClose, onMobileClose }: AgentPanelProps) {
+export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onResolveApproval, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, onClose, onMobileClose }: AgentPanelProps) {
   const { t, locale } = useTranslation();
   const { spinning: refreshing, runSpinCycle } = useSpinCycle();
   const [freeExpanded, setFreeExpanded] = useState(true);
@@ -297,7 +302,7 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
           <span onClick={(event) => event.stopPropagation()}><ParticipantPicker agents={agents} participantIds={topic.participantIds} onAdd={(agentId) => onAddParticipant(topic.id, agentId)} /></span>
         </summary>
         <div className="agent-panel__agents" onPointerDown={(event) => startRoomPress(event, topic.id)}>
-          {roomAgents.map((agent, index) => <AgentEntry key={agent.id} agent={agent} index={index} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} />)}
+          {roomAgents.map((agent, index) => <AgentEntry key={agent.id} agent={agent} index={index} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} onRemoveFromRoom={() => void onRemoveParticipant(topic.id, agent.id)} />)}
           {!roomAgents.length && <p className="agent-panel__empty">{t("agentPanel.rooms.emptyRoom")}</p>}
         </div>
       </details>)}

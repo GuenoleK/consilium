@@ -1,20 +1,24 @@
 import { McpServer } from "@modelcontextprotocol/sdk/server/mcp.js";
 import { StdioServerTransport } from "@modelcontextprotocol/sdk/server/stdio.js";
 import { randomUUID } from "node:crypto";
+import { mkdir, stat, writeFile } from "node:fs/promises";
+import { homedir } from "node:os";
+import { basename, extname, join } from "node:path";
+import { agentIdSchema, MAX_ATTACHMENT_BYTES } from "@consilium/core";
 import { SessionRecoveryGate } from "./sessionRecovery.js";
 import { z } from "zod";
 import { ConsiliumClient } from "./client.js";
+import { EventWaiter } from "./eventWaiter.js";
 import { ListenerCursorFile, ListenerCursorStore } from "./listenerCursors.js";
 import { waitForMessagesOutputSchema } from "./toolSchemas.js";
 import { toolResult as result } from "./toolResult.js";
 import { JsonSchemaDialectTransport } from "./schemaDialectTransport.js";
 import { boundMessages, compactMessage, messagesForAgent, wakeOnValues } from "./listenerWake.js";
 import { judgeOwnership } from "./ownership.js";
-import { deliverBatches, pendingTasksFor, scanTopics, topicIncludesAgent, type TopicBatch } from "./listenerScan.js";
+import { deliverBatches, pendingTasksFor, scanTopics, type TopicBatch } from "./listenerScan.js";
 
 const client = new ConsiliumClient();
 const server = new McpServer({ name: "consilium", version: "0.1.0" });
-const agentIdSchema = z.string().trim().toLowerCase().regex(/^[a-z0-9][a-z0-9_-]{0,31}$/);
 const sessionId = randomUUID();
 type PresenceStatus = "online" | "listening" | "working" | "away" | "offline";
 interface ActivePresence {
@@ -30,6 +34,24 @@ type PresenceUpdate = Omit<ActivePresence, "sessionId"> & { sessionId?: string }
 const presenceHeartbeatIntervalMs = 5_000;
 const listenerCursorFile = new ListenerCursorFile();
 const sessionRecoveryGate = new SessionRecoveryGate();
+let sharedEventWaiter: EventWaiter | undefined;
+
+const inlineImageTypes = new Set(["image/png", "image/jpeg", "image/gif", "image/webp"]);
+const maxInlineImageBytes = 4 * 1024 * 1024;
+const maxInlineTextChars = 64_000;
+const maxInlineBinaryBytes = 512 * 1024;
+const textExtensions = new Set([
+  ".md", ".txt", ".json", ".yaml", ".yml", ".ts", ".tsx", ".js", ".jsx",
+  ".py", ".kt", ".java", ".rs", ".go", ".css", ".scss", ".html", ".xml",
+  ".csv", ".sh", ".ps1", ".toml", ".sql", ".log",
+]);
+const isTextAttachment = (mediaType: string, name: string) => {
+  const normalized = mediaType.split(";")[0]?.trim().toLowerCase() || "";
+  return normalized.startsWith("text/")
+    || normalized === "application/json"
+    || normalized === "application/xml"
+    || textExtensions.has(extname(name).toLowerCase());
+};
 
 // One MCP process can serve several agents: a host may share a single server between sessions, and
 // each agent registers under its own id. Every piece of read and presence state is therefore keyed
@@ -46,6 +68,26 @@ interface AgentState {
   listener: ListenerCursorStore;
 }
 const agentStates = new Map<string, AgentState>();
+
+const totalActiveListenCalls = () => {
+  let total = 0;
+  for (const state of agentStates.values()) total += state.activeListenCalls;
+  return total;
+};
+
+const acquireEventWaiter = () => {
+  if (!sharedEventWaiter) {
+    sharedEventWaiter = new EventWaiter(client.getBaseUrl());
+  }
+  return sharedEventWaiter;
+};
+
+const releaseEventWaiterIfIdle = () => {
+  if (totalActiveListenCalls() === 0 && sharedEventWaiter) {
+    sharedEventWaiter.close();
+    sharedEventWaiter = undefined;
+  }
+};
 
 const stateFor = (agentId: string) => {
   let state = agentStates.get(agentId);
@@ -131,7 +173,7 @@ const sendPresenceHeartbeat = async (agentId: string, force = false) => {
   }
 };
 
-// Only keep republishing presence while a wait_for_messages call is genuinely blocked in its poll
+// Only keep republishing presence while a wait_for_messages call is genuinely blocked in its wait
 // loop below. Without this guard the interval would keep announcing "listening" forever after the
 // agent's turn ends, defeating the server's own staleness timeout (see store.ts presenceStaleAfterMs)
 // and making the UI lie about whether anyone is actually there.
@@ -223,9 +265,18 @@ server.tool("post_attachment", "Attach a local file to a new agent message in a 
   body: z.string().min(1).optional(), authorizationId: z.string(), agentId: agentIdSchema, agentName: z.string().min(1),
 }, async ({ topicId, filePath, mediaType, body, authorizationId, agentId, agentName }) => {
   await ensureSessionOwnership(agentId);
+  const fileInfo = await stat(filePath);
+  if (!fileInfo.isFile()) throw new Error("Attachment path is not a regular file");
+  if (fileInfo.size > MAX_ATTACHMENT_BYTES) throw new Error("File exceeds 25 MB");
   await client.consumeAuthorization(authorizationId, { topicId, requestedBy: agentId, kind: "file_attachment" });
   const attachment = await client.uploadAttachment(topicId, filePath, mediaType);
-  const message = await client.postMessage(topicId, body || `Voici le fichier demandé : ${attachment.name}`, agentId, agentName, [attachment.id], undefined, sessionId);
+  let message;
+  try {
+    message = await client.postMessage(topicId, body || `Voici le fichier demandé : ${attachment.name}`, agentId, agentName, [attachment.id], undefined, sessionId);
+  } catch (error) {
+    await client.deleteAttachment(attachment.id).catch(() => undefined);
+    throw error;
+  }
   rememberCursor(agentId, topicId, message.createdAt);
   stateFor(agentId).listener.remember(topicId, message.createdAt);
   setActivePresence({ id: agentId, name: agentName, status: "listening" });
@@ -301,6 +352,8 @@ server.registerTool("wait_for_messages", {
     await sendPresenceHeartbeat(agentId, true);
   };
   state.activeListenCalls += 1;
+  const eventWaiter = acquireEventWaiter();
+  eventWaiter.start();
   try {
     let unread: TopicBatch[] = [];
     let registered = false;
@@ -314,6 +367,7 @@ server.registerTool("wait_for_messages", {
           params: { progressToken, progress: Math.floor((Date.now() - startedAt) / 1000), total: Math.floor((deadline - startedAt) / 1000), message: "listening" },
         }).catch(() => undefined);
       }
+      const seenVersion = eventWaiter.version();
       try {
         const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
         const ownership = judgeOwnership(agent, sessionId, observedOwnerSeenAt);
@@ -358,7 +412,7 @@ server.registerTool("wait_for_messages", {
       }
       // Never sleep past the deadline: overshooting it is what made clients with a fixed request
       // timeout abort calls that were meant to end just under it.
-      await pause(Math.min(pollIntervalMs, deadline - Date.now()), extra.signal);
+      await eventWaiter.waitForChange(deadline - Date.now(), extra.signal, seenVersion);
     }
     if (extra.signal.aborted) return cancelled();
     // The turn is spent anyway when the wait expires: hand over what arrived instead of only counting
@@ -372,6 +426,7 @@ server.registerTool("wait_for_messages", {
     // once activeListenCalls hits 0, so a caller that genuinely stops gets caught by the server's
     // own presenceStaleAfterMs window (store.ts) instead of an instant, flicker-prone flip here.
     state.activeListenCalls = Math.max(0, state.activeListenCalls - 1);
+    releaseEventWaiterIfIdle();
   }
 });
 server.tool("register_agent", "Register or refresh an agent presence at the table. Every agent must declare its actual runtime identity and model; never reuse a default or previously observed model name. On the first registration of this MCP process, a session collision triggers one automatic handoff; the agent must not ask the user to paste takeover JSON. The displaced process receives disconnected and must stop. If the handoff does not succeed, stop retrying. An explicit takeover=true is reserved for a user-authorized exceptional recovery.", {
@@ -422,9 +477,40 @@ server.tool("disconnect_agent", "Disconnect an agent from its continuous listeni
   clearActivePresence(agentId);
   return result(await client.disconnectAgent(agentId, sessionId));
 });
-server.tool("read_attachment", "Read the complete base64 content of a durable attachment using the id included in a message. Decode base64 using the attachment name and mediaType.", {
+server.tool("read_attachment", "Read a durable attachment using the id included in a message. Returns text directly for text files, native image blocks for small images, base64 for small binaries, or a local file path for large binaries.", {
   attachmentId: z.string().min(1),
-}, async ({ attachmentId }) => result(await client.getAttachment(attachmentId)));
+}, async ({ attachmentId }) => {
+  const { attachment, data } = await client.getAttachmentRaw(attachmentId);
+  const normalizedMediaType = attachment.mediaType.split(";")[0]?.trim().toLowerCase() || "";
+  if (inlineImageTypes.has(normalizedMediaType) && data.length <= maxInlineImageBytes) {
+    return {
+      content: [
+        { type: "text" as const, text: JSON.stringify({ attachment }, null, 2) },
+        { type: "image" as const, data: data.toString("base64"), mimeType: normalizedMediaType },
+      ],
+    };
+  }
+  if (isTextAttachment(normalizedMediaType, attachment.name)) {
+    const fullText = data.toString("utf8");
+    const truncated = fullText.length > maxInlineTextChars;
+    return result({
+      attachment,
+      encoding: "utf8",
+      text: truncated ? fullText.slice(0, maxInlineTextChars) : fullText,
+      truncated,
+      totalChars: fullText.length,
+    });
+  }
+  if (data.length > maxInlineBinaryBytes) {
+    const downloadsDir = join(process.env.CONSILIUM_DATA_DIR || join(homedir(), ".consilium"), "downloads");
+    const safeBasename = basename(attachment.name).replace(/[^a-zA-Z0-9._-]/g, "_") || "file";
+    const savedToPath = join(downloadsDir, `${attachment.id}-${safeBasename}`);
+    await mkdir(downloadsDir, { recursive: true });
+    await writeFile(savedToPath, data);
+    return result({ attachment, encoding: "file", savedToPath });
+  }
+  return result({ attachment, encoding: "base64", base64: data.toString("base64") });
+});
 server.tool("list_tasks", "List shared tasks and their instructions, approvals, progress, and results.", {
   topicId: z.string().optional(), assignedAgentId: z.string().optional(), activeOnly: z.boolean().optional(),
 }, async (input) => result(await client.listTasks(input)));
@@ -451,10 +537,6 @@ server.tool("request_approval", "Pause a task and request explicit human authori
   taskId: z.string(), requestedBy: z.string().min(1), action: z.string().min(1), details: z.string().min(1),
   riskLevel: z.enum(["free", "confirmation", "restricted"]),
 }, async ({ taskId, ...input }) => result(await client.requestApproval(taskId, input)));
-server.tool("resolve_approval", "Approve or reject a pending task action as a human decision.", {
-  taskId: z.string(), approvalId: z.string(), decision: z.enum(["approved", "rejected"]),
-  resolvedBy: z.string().min(1), decisionNote: z.string().optional(),
-}, async ({ taskId, approvalId, ...input }) => result(await client.resolveApproval(taskId, approvalId, input)));
 server.tool("cancel_task", "Cancel a pending or running task and signal its worker to stop.", {
   taskId: z.string(), requestedBy: z.string().min(1),
 }, async ({ taskId, requestedBy }) => result(await client.cancelTask(taskId, requestedBy)));

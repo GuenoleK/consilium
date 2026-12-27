@@ -41,6 +41,7 @@ export const en = {
   roundTable: {
     error: {
       unreachable: "Unable to reach the table. Check that the Consilium server is running.",
+      actionFailed: "The action could not be completed. Try again.",
     },
     header: {
       fallbackTitle: "Setting up the table…",
@@ -112,6 +113,14 @@ export const en = {
     heading: "Topics",
     navigation: "Discussion topics",
     itemUnread: "{title} · Unread messages",
+    search: {
+      placeholder: "Search topics or messages…",
+      label: "Search topics and messages",
+      clear: "Clear search",
+      messagesHeading: "Messages",
+      noResults: "No matching topic or message.",
+      searching: "Searching…",
+    },
   },
 
   agentPanel: {
@@ -132,6 +141,7 @@ export const en = {
       anotherConversation: "another conversation",
       delete: "Delete {name}",
       disconnect: "Disconnect {name}",
+      removeFromRoom: "Remove {name} from this room",
     },
     free: {
       label: "Unassigned",
@@ -177,6 +187,8 @@ export const en = {
   },
 
   conversationActions: {
+    editTitle: "Edit topic",
+    editLabel: "Edit conversation",
     resetTitle: "Clear messages",
     resetLabel: "Reset conversation",
     deleteTitle: "Delete topic",
@@ -194,6 +206,10 @@ export const en = {
     dropHint: "Drop files here",
     limit: "{size} MB maximum per file",
     fileTooLarge: "A file exceeds the {size} MB limit.",
+    errors: {
+      sendFailed: "Message could not be sent. Try again.",
+      nonParticipant: "Add the mentioned agent to this room before addressing it.",
+    },
     status: { sending: "Sending…", sendingMedia: "Sending media…" },
     send: { idle: "Send", sending: "Sending", sendingMedia: "Sending media" },
   },
@@ -206,6 +222,10 @@ export const en = {
   mentionSuggestions: {
     label: "Participating agents",
     heading: "Mention an agent in the room",
+    all: {
+      name: "Everyone",
+      description: "Notify every participating agent",
+    },
   },
 
   conversationSuggestions: {
@@ -215,6 +235,7 @@ export const en = {
 
   messageList: {
     today: "Today",
+    yesterday: "Yesterday",
     agentBadge: "Agent",
     loading: "Loading…",
     loadOlder: "Show previous messages",
@@ -257,6 +278,17 @@ export const en = {
     error: "The topic could not be created. Check that Consilium is running.",
     submit: "Create topic",
     submitting: "Creating…",
+  },
+
+  editTopicDialog: {
+    eyebrow: "Topic details",
+    title: "Edit topic",
+    name: "Topic name",
+    context: "Context",
+    optional: "Optional",
+    error: "The topic could not be updated. Try again.",
+    submit: "Save changes",
+    submitting: "Saving…",
   },
 
   settingsDialog: {

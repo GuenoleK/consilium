@@ -35,14 +35,35 @@ export const scanTopics = async (client: ConsiliumClient, cursors: ListenerCurso
   return { topics, woken: undefined, unread };
 };
 
-/** Acknowledge the batches and return what the agent should read, bounded for its context. */
+/** Acknowledge delivered batches and return what the agent should read, bounded for its context. */
 export const deliverBatches = (batches: TopicBatch[], cursors: ListenerCursorStore, agentId: string, wakeOn: WakeOn) => {
-  for (const batch of batches) cursors.remember(batch.topic.id, batch.messages.at(-1)?.createdAt);
   const participatingTopics = new Set(batches.filter((batch) => batch.participating).map((batch) => batch.topic.id));
   const { messages, omitted } = boundMessages(
     messagesForAgent(batches.flatMap((batch) => batch.messages), agentId),
     (message) => isWakeMessage(message, agentId, participatingTopics.has(message.topicId), wakeOn),
   );
+  const deliveredByTopic = new Map<string, Message[]>();
+  for (const message of messages) {
+    const list = deliveredByTopic.get(message.topicId);
+    if (list) list.push(message);
+    else deliveredByTopic.set(message.topicId, [message]);
+  }
+  for (const batch of batches) {
+    const deliveredForTopic = deliveredByTopic.get(batch.topic.id);
+    if (deliveredForTopic?.length) {
+      // Only advance up to the latest delivered message (or end of batch if all others were own messages).
+      const hasUndeliveredAfter = batch.messages.some(
+        (candidate) => candidate.authorId.toLowerCase() !== agentId.toLowerCase()
+          && candidate.createdAt > deliveredForTopic[deliveredForTopic.length - 1].createdAt,
+      );
+      cursors.remember(
+        batch.topic.id,
+        hasUndeliveredAfter ? deliveredForTopic[deliveredForTopic.length - 1].createdAt : batch.messages.at(-1)?.createdAt,
+      );
+    } else if (!messagesForAgent(batch.messages, agentId).length) {
+      cursors.remember(batch.topic.id, batch.messages.at(-1)?.createdAt);
+    }
+  }
   return { messages, omitted };
 };
 

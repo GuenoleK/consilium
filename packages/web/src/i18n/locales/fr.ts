@@ -39,6 +39,7 @@ export const fr: Translations = {
   roundTable: {
     error: {
       unreachable: "Impossible de joindre la table. Vérifiez que le serveur Consilium est démarré.",
+      actionFailed: "L’action n’a pas pu être effectuée. Réessayez.",
     },
     header: {
       fallbackTitle: "La table se prépare…",
@@ -110,6 +111,14 @@ export const fr: Translations = {
     heading: "Sujets",
     navigation: "Sujets de discussion",
     itemUnread: "{title} · Messages non lus",
+    search: {
+      placeholder: "Rechercher un sujet ou message…",
+      label: "Rechercher dans les sujets et messages",
+      clear: "Effacer la recherche",
+      messagesHeading: "Messages",
+      noResults: "Aucun sujet ni message correspondant.",
+      searching: "Recherche…",
+    },
   },
 
   agentPanel: {
@@ -130,6 +139,7 @@ export const fr: Translations = {
       anotherConversation: "une autre conversation",
       delete: "Supprimer {name}",
       disconnect: "Déconnecter {name}",
+      removeFromRoom: "Retirer {name} de cette room",
     },
     free: {
       label: "Libres",
@@ -175,6 +185,8 @@ export const fr: Translations = {
   },
 
   conversationActions: {
+    editTitle: "Modifier le sujet",
+    editLabel: "Modifier la conversation",
     resetTitle: "Vider les messages",
     resetLabel: "Réinitialiser la conversation",
     deleteTitle: "Supprimer le sujet",
@@ -192,6 +204,10 @@ export const fr: Translations = {
     dropHint: "Déposer les fichiers ici",
     limit: "{size} Mo maximum par fichier",
     fileTooLarge: "Un fichier dépasse la limite de {size} Mo.",
+    errors: {
+      sendFailed: "Le message n’a pas pu être envoyé. Réessayez.",
+      nonParticipant: "Ajoutez l’agent mentionné à cette room avant de lui écrire.",
+    },
     status: { sending: "Envoi en cours…", sendingMedia: "Envoi des médias…" },
     send: { idle: "Envoyer", sending: "Envoi en cours", sendingMedia: "Envoi des médias en cours" },
   },
@@ -204,6 +220,10 @@ export const fr: Translations = {
   mentionSuggestions: {
     label: "Agents participants",
     heading: "Mentionner un agent de la room",
+    all: {
+      name: "Tous les agents",
+      description: "Notifier tous les agents de la room",
+    },
   },
 
   conversationSuggestions: {
@@ -213,6 +233,7 @@ export const fr: Translations = {
 
   messageList: {
     today: "Aujourd’hui",
+    yesterday: "Hier",
     agentBadge: "Agent",
     loading: "Chargement…",
     loadOlder: "Afficher les messages précédents",
@@ -255,6 +276,17 @@ export const fr: Translations = {
     error: "Le sujet n’a pas pu être créé. Vérifiez que Consilium est bien démarré.",
     submit: "Créer le sujet",
     submitting: "Création…",
+  },
+
+  editTopicDialog: {
+    eyebrow: "Détails du sujet",
+    title: "Modifier le sujet",
+    name: "Nom du sujet",
+    context: "Contexte",
+    optional: "Optionnel",
+    error: "Le sujet n’a pas pu être modifié. Réessayez.",
+    submit: "Enregistrer",
+    submitting: "Enregistrement…",
   },
 
   settingsDialog: {

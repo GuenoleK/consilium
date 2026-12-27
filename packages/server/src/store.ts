@@ -2,7 +2,22 @@ import { randomUUID } from "node:crypto";
 import { mkdir, readFile, rename, unlink, writeFile } from "node:fs/promises";
 import { dirname, join } from "node:path";
 import { homedir } from "node:os";
-import { agentPresenceStaleAfterMs, type Agent, type ApprovalRequest, type Attachment, type AuthorizationRequest, type ConsiliumSnapshot, type ConsiliumTask, type Message, type RiskLevel, type TaskStatus, type Topic } from "@consilium/core";
+import {
+  agentPresenceStaleAfterMs,
+  type Agent,
+  type ApprovalRequest,
+  type Attachment,
+  type AuthorizationRequest,
+  type ConsiliumEvent,
+  type ConsiliumEventType,
+  type ConsiliumSnapshot,
+  type ConsiliumTask,
+  type Message,
+  type MessageSearchResult,
+  type RiskLevel,
+  type TaskStatus,
+  type Topic,
+} from "@consilium/core";
 
 const now = () => new Date().toISOString();
 const activeAgentStatuses = new Set<Agent["status"]>(["online", "listening", "working"]);
@@ -48,9 +63,9 @@ const initialSnapshot = (): ConsiliumSnapshot => {
   return {
     topics: [{
       id: topicId,
-      mentionKey: "bienvenue-a-la-table-ronde",
-      title: "Bienvenue à la table ronde",
-      description: "Un espace commun pour cadrer le projet et coordonner les agents.",
+      mentionKey: "welcome-to-the-round-table",
+      title: "Welcome to the round table",
+      description: "A shared space to frame the project and coordinate agents.",
       createdAt,
       updatedAt: createdAt,
       messageCount: 1,
@@ -62,7 +77,7 @@ const initialSnapshot = (): ConsiliumSnapshot => {
       authorId: "system",
       authorName: "Consilium",
       authorKind: "system",
-      body: "La table est ouverte. Connectez un agent puis mentionnez-le pour commencer.",
+      body: "The table is open. Connect an agent and mention it to begin.",
       mentions: [],
       topicMentions: [],
       attachments: [],
@@ -77,50 +92,102 @@ const initialSnapshot = (): ConsiliumSnapshot => {
 
 export class ConsiliumStore {
   private snapshot: ConsiliumSnapshot = initialSnapshot();
+  private messagesByTopic = new Map<string, Message[]>();
   private loaded = false;
+  private loadPromise?: Promise<void>;
   private persistTail: Promise<void> = Promise.resolve();
+  private readonly listeners = new Set<(event: ConsiliumEvent) => void>();
   private readonly filePath: string;
   private readonly mediaDirectory: string;
 
   constructor(filePath = join(process.env.CONSILIUM_DATA_DIR || join(homedir(), ".consilium"), "consilium.json")) {
     this.filePath = filePath;
     this.mediaDirectory = join(dirname(filePath), "media");
+    this.rebuildMessageIndex();
+  }
+
+  subscribe(listener: (event: ConsiliumEvent) => void): () => void {
+    this.listeners.add(listener);
+    return () => { this.listeners.delete(listener); };
+  }
+
+  private emit(type: ConsiliumEventType, topicId?: string) {
+    const event: ConsiliumEvent = { type, ...(topicId ? { topicId } : {}), at: now() };
+    for (const listener of this.listeners) {
+      try {
+        listener(event);
+      } catch {
+        // Isolate subscriber failures from store mutations.
+      }
+    }
+  }
+
+  private rebuildMessageIndex() {
+    const next = new Map<string, Message[]>();
+    for (const message of this.snapshot.messages) {
+      let list = next.get(message.topicId);
+      if (!list) {
+        list = [];
+        next.set(message.topicId, list);
+      }
+      list.push(message);
+    }
+    for (const list of next.values()) {
+      list.sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    }
+    this.messagesByTopic = next;
   }
 
   private async ensureLoaded() {
     if (this.loaded) return;
-    try {
-      this.snapshot = JSON.parse(await readFile(this.filePath, "utf8")) as ConsiliumSnapshot;
-      this.snapshot.attachments ??= [];
-      this.snapshot.tasks ??= [];
-      this.snapshot.authorizations ??= [];
-      let snapshotChanged = false;
-      const usedTopicMentionKeys = new Set<string>();
-      this.snapshot.topics = this.snapshot.topics.map((topic) => {
-        const existingKey = typeof topic.mentionKey === "string" ? topic.mentionKey.trim().toLowerCase() : "";
-        const mentionKey = existingKey && !usedTopicMentionKeys.has(existingKey)
-          ? (usedTopicMentionKeys.add(existingKey), existingKey)
-          : uniqueTopicMentionKey(topic.title, usedTopicMentionKeys, topic.id);
-        if (mentionKey !== existingKey) snapshotChanged = true;
-        return mentionKey === topic.mentionKey ? topic : { ...topic, mentionKey };
-      });
-      this.snapshot.messages = this.snapshot.messages.map((message) => {
-        const topicMentions = message.topicMentions ?? [];
-        if (message.attachments === undefined || message.topicMentions === undefined) snapshotChanged = true;
-        return { ...message, attachments: message.attachments ?? [], topicMentions };
-      });
-      const agentCountBeforeMigration = this.snapshot.agents.length;
-      this.snapshot.agents = this.snapshot.agents.filter((agent) => !(
-        agent.status === "away"
-        && ((agent.id === "codex" && agent.name === "Codex" && agent.model === "OpenAI")
-          || (agent.id === "claude" && agent.name === "Claude" && agent.model === "Anthropic"))
-      ));
-      if (this.snapshot.agents.length !== agentCountBeforeMigration) snapshotChanged = true;
-      if (snapshotChanged) await this.persist();
-    } catch {
-      await this.persist();
-    }
-    this.loaded = true;
+    if (this.loadPromise) return this.loadPromise;
+
+    this.loadPromise = (async () => {
+      try {
+        const raw = await readFile(this.filePath, "utf8");
+        this.snapshot = JSON.parse(raw) as ConsiliumSnapshot;
+        this.snapshot.attachments ??= [];
+        this.snapshot.tasks ??= [];
+        this.snapshot.authorizations ??= [];
+        let snapshotChanged = false;
+        const usedTopicMentionKeys = new Set<string>();
+        this.snapshot.topics = this.snapshot.topics.map((topic) => {
+          const existingKey = typeof topic.mentionKey === "string" ? topic.mentionKey.trim().toLowerCase() : "";
+          const mentionKey = existingKey && !usedTopicMentionKeys.has(existingKey)
+            ? (usedTopicMentionKeys.add(existingKey), existingKey)
+            : uniqueTopicMentionKey(topic.title, usedTopicMentionKeys, topic.id);
+          if (mentionKey !== existingKey) snapshotChanged = true;
+          return mentionKey === topic.mentionKey ? topic : { ...topic, mentionKey };
+        });
+        this.snapshot.messages = this.snapshot.messages.map((message) => {
+          const topicMentions = message.topicMentions ?? [];
+          if (message.attachments === undefined || message.topicMentions === undefined) snapshotChanged = true;
+          return { ...message, attachments: message.attachments ?? [], topicMentions };
+        });
+        const agentCountBeforeMigration = this.snapshot.agents.length;
+        this.snapshot.agents = this.snapshot.agents.filter((agent) => !(
+          agent.status === "away"
+          && ((agent.id === "codex" && agent.name === "Codex" && agent.model === "OpenAI")
+            || (agent.id === "claude" && agent.name === "Claude" && agent.model === "Anthropic"))
+        ));
+        if (this.snapshot.agents.length !== agentCountBeforeMigration) snapshotChanged = true;
+        this.rebuildMessageIndex();
+        if (snapshotChanged) await this.persist();
+        this.loaded = true;
+      } catch (error) {
+        if ((error as NodeJS.ErrnoException)?.code === "ENOENT") {
+          this.snapshot = initialSnapshot();
+          this.rebuildMessageIndex();
+          await this.persist();
+          this.loaded = true;
+          return;
+        }
+        this.loadPromise = undefined;
+        throw error;
+      }
+    })();
+
+    return this.loadPromise;
   }
 
   private persist() {
@@ -160,6 +227,22 @@ export class ConsiliumStore {
     topic.participantIds = [...topic.participantIds, normalizedAgentId];
     topic.updatedAt = now();
     await this.persist();
+    this.emit("topics", topic.id);
+    return topic;
+  }
+
+  async removeParticipant(topicId: string, agentId: string) {
+    await this.ensureLoaded();
+    const topic = this.snapshot.topics.find((candidate) => candidate.id === topicId);
+    if (!topic) throw new Error("Topic not found");
+    const normalizedAgentId = agentId.trim().toLowerCase();
+    if (normalizedAgentId === "human") throw new Error("Human participant cannot be removed");
+    const nextParticipants = topic.participantIds.filter((participantId) => participantId.toLowerCase() !== normalizedAgentId);
+    if (nextParticipants.length === topic.participantIds.length) return topic;
+    topic.participantIds = nextParticipants;
+    topic.updatedAt = now();
+    await this.persist();
+    this.emit("topics", topic.id);
     return topic;
   }
 
@@ -179,6 +262,47 @@ export class ConsiliumStore {
     };
     this.snapshot.topics.push(topic);
     await this.persist();
+    this.emit("topics", topic.id);
+    return topic;
+  }
+
+  async updateTopic(id: string, input: { title?: string; description?: string }) {
+    await this.ensureLoaded();
+    const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
+    if (!topic) return undefined;
+
+    const nextTitle = input.title !== undefined ? input.title.trim() : topic.title;
+    const nextDescription = input.description !== undefined ? input.description.trim() : topic.description;
+    let changed = false;
+    let agentsChanged = false;
+
+    if (nextTitle !== topic.title) {
+      topic.title = nextTitle;
+      const usedTopicMentionKeys = new Set(
+        this.snapshot.topics
+          .filter((candidate) => candidate.id !== id)
+          .map((candidate) => candidate.mentionKey.toLowerCase()),
+      );
+      topic.mentionKey = uniqueTopicMentionKey(nextTitle, usedTopicMentionKeys, topic.id);
+      for (const agent of this.snapshot.agents) {
+        if (agent.activeTopicId === id && agent.activeTopicTitle !== nextTitle) {
+          agent.activeTopicTitle = nextTitle;
+          agentsChanged = true;
+        }
+      }
+      changed = true;
+    }
+
+    if (nextDescription !== topic.description) {
+      topic.description = nextDescription;
+      changed = true;
+    }
+
+    if (!changed) return topic;
+    topic.updatedAt = now();
+    await this.persist();
+    this.emit("topics", topic.id);
+    if (agentsChanged) this.emit("agents");
     return topic;
   }
 
@@ -188,11 +312,16 @@ export class ConsiliumStore {
     if (!topic) return undefined;
     await this.removeTopicAttachments(id);
     this.snapshot.messages = this.snapshot.messages.filter((message) => message.topicId !== id);
+    this.messagesByTopic.delete(id);
     this.snapshot.tasks = this.snapshot.tasks.filter((task) => task.topicId !== id);
     this.snapshot.authorizations = this.snapshot.authorizations.filter((authorization) => authorization.topicId !== id);
     topic.messageCount = 0;
     topic.updatedAt = now();
     await this.persist();
+    this.emit("topics", id);
+    this.emit("messages", id);
+    this.emit("tasks", id);
+    this.emit("authorizations", id);
     return topic;
   }
 
@@ -207,28 +336,69 @@ export class ConsiliumStore {
       .map((message) => message.topicMentions.some((reference) => reference.topicId === id)
         ? { ...message, topicMentions: message.topicMentions.filter((reference) => reference.topicId !== id) }
         : message);
+    this.rebuildMessageIndex();
     this.snapshot.tasks = this.snapshot.tasks.filter((task) => task.topicId !== id);
     this.snapshot.authorizations = this.snapshot.authorizations.filter((authorization) => authorization.topicId !== id);
+    let agentsChanged = false;
+    for (const agent of this.snapshot.agents) {
+      if (agent.activeTopicId === id) {
+        agent.activeTopicId = undefined;
+        agent.activeTopicTitle = undefined;
+        agentsChanged = true;
+      }
+    }
     await this.persist();
+    this.emit("topics", id);
+    this.emit("messages", id);
+    this.emit("tasks", id);
+    this.emit("authorizations", id);
+    if (agentsChanged) this.emit("agents");
     return true;
   }
 
   async listMessages(topicId: string, since?: string) {
     await this.ensureLoaded();
-    return this.snapshot.messages.filter((message) => message.topicId === topicId && (!since || message.createdAt > since));
+    const topicMessages = this.messagesByTopic.get(topicId) ?? [];
+    if (!since) return [...topicMessages];
+    return topicMessages.filter((message) => message.createdAt > since);
+  }
+
+  async getMessage(topicId: string, messageId: string) {
+    await this.ensureLoaded();
+    return (this.messagesByTopic.get(topicId) ?? []).find((message) => message.id === messageId);
   }
 
   async listMessagePage(topicId: string, before?: string, limit = 60) {
     await this.ensureLoaded();
-    const messages = this.snapshot.messages
-      .filter((message) => message.topicId === topicId && (!before || message.createdAt < before))
-      .sort((a, b) => a.createdAt.localeCompare(b.createdAt));
+    const topicMessages = this.messagesByTopic.get(topicId) ?? [];
+    const messages = before ? topicMessages.filter((message) => message.createdAt < before) : topicMessages;
     const firstMessageIndex = Math.max(0, messages.length - limit);
 
     return {
       messages: messages.slice(firstMessageIndex),
       hasMoreBefore: firstMessageIndex > 0,
     };
+  }
+
+  async searchMessages(query: string, options: { topicId?: string; limit?: number } = {}): Promise<MessageSearchResult[]> {
+    await this.ensureLoaded();
+    const needle = query.trim().toLowerCase();
+    if (!needle) return [];
+    const maxResults = Math.min(Math.max(1, options.limit ?? 50), 100);
+    const topicsById = new Map(this.snapshot.topics.map((topic) => [topic.id, topic]));
+    const results: MessageSearchResult[] = [];
+
+    for (let index = this.snapshot.messages.length - 1; index >= 0; index -= 1) {
+      const message = this.snapshot.messages[index];
+      if (options.topicId && message.topicId !== options.topicId) continue;
+      if (!message.body.toLowerCase().includes(needle) && !message.authorName.toLowerCase().includes(needle)) continue;
+      const topic = topicsById.get(message.topicId);
+      if (!topic) continue;
+      results.push({ message, topicTitle: topic.title, topicMentionKey: topic.mentionKey });
+      if (results.length >= maxResults) break;
+    }
+
+    return results;
   }
 
   async addMessage(input: Omit<Message, "id" | "createdAt" | "mentions" | "topicMentions">) {
@@ -257,10 +427,15 @@ export class ConsiliumStore {
       : currentTimestamp;
     const message: Message = { ...input, id: randomUUID(), mentions: [...new Set(mentions)], topicMentions, createdAt };
     this.snapshot.messages.push(message);
+    const topicList = this.messagesByTopic.get(message.topicId);
+    if (topicList) topicList.push(message);
+    else this.messagesByTopic.set(message.topicId, [message]);
     topic.updatedAt = message.createdAt;
     topic.messageCount += 1;
     topic.participantIds = [...new Set([...topic.participantIds, input.authorId])];
     await this.persist();
+    this.emit("messages", topic.id);
+    this.emit("topics", topic.id);
     return message;
   }
 
@@ -283,7 +458,26 @@ export class ConsiliumStore {
     await this.ensureLoaded();
     const attachment = this.snapshot.attachments.find((candidate) => candidate.id === id);
     if (!attachment) return undefined;
-    return { attachment, data: await readFile(join(this.mediaDirectory, id)) };
+    try {
+      return { attachment, data: await readFile(join(this.mediaDirectory, id)) };
+    } catch (error) {
+      if ((error as NodeJS.ErrnoException)?.code === "ENOENT") return undefined;
+      throw error;
+    }
+  }
+
+  async deleteAttachment(id: string) {
+    await this.ensureLoaded();
+    const index = this.snapshot.attachments.findIndex((candidate) => candidate.id === id);
+    if (index < 0) return false;
+    const attachment = this.snapshot.attachments[index];
+    if (attachment.messageId) throw new Error("Attached file cannot be deleted");
+    await unlink(join(this.mediaDirectory, id)).catch((error: NodeJS.ErrnoException) => {
+      if (error.code !== "ENOENT") throw error;
+    });
+    this.snapshot.attachments.splice(index, 1);
+    await this.persist();
+    return true;
   }
 
   async attachToMessage(messageId: string, attachmentIds: string[]) {
@@ -294,6 +488,7 @@ export class ConsiliumStore {
     for (const attachment of attachments) attachment.messageId = messageId;
     message.attachments = attachments;
     await this.persist();
+    this.emit("messages", message.topicId);
     return message;
   }
 
@@ -343,6 +538,16 @@ export class ConsiliumStore {
     if (found && (sessionSuperseded || activeSessionCannotBeClaimed)) return found;
     const agent: Agent = { ...normalizedInput, lastSeenAt: now() };
     if (found) {
+      const wasStale = activeAgentStatuses.has(found.status) && !hasFreshPresence(found);
+      const nextSessionId = agent.sessionId ? agent.sessionId : input.claimSession ? undefined : found.sessionId;
+      const nextModel = agent.model ?? found.model;
+      const durableChanged = found.name !== agent.name
+        || found.sessionId !== nextSessionId
+        || found.status !== agent.status
+        || found.activeTopicId !== agent.activeTopicId
+        || found.activeTopicTitle !== agent.activeTopicTitle
+        || found.model !== nextModel;
+
       Object.assign(found, {
         name: agent.name,
         ...(agent.sessionId ? { sessionId: agent.sessionId } : input.claimSession ? { sessionId: undefined } : {}),
@@ -352,11 +557,19 @@ export class ConsiliumStore {
         lastSeenAt: agent.lastSeenAt,
         ...(agent.model ? { model: agent.model } : {}),
       });
-    } else {
-      this.snapshot.agents.push(agent);
+      if (durableChanged) {
+        await this.persist();
+      }
+      if (durableChanged || wasStale) {
+        this.emit("agents");
+      }
+      return found;
     }
+
+    this.snapshot.agents.push(agent);
     await this.persist();
-    return found || agent;
+    this.emit("agents");
+    return agent;
   }
 
   async disconnectAgent(id: string, sessionId?: string) {
@@ -369,6 +582,7 @@ export class ConsiliumStore {
     agent.activeTopicTitle = undefined;
     agent.lastSeenAt = now();
     await this.persist();
+    this.emit("agents");
     return agent;
   }
 
@@ -381,14 +595,17 @@ export class ConsiliumStore {
     if (agent.status !== "offline") throw new Error("Only disconnected agents can be deleted");
 
     const updatedAt = now();
+    let topicsChanged = false;
     this.snapshot.agents = this.snapshot.agents.filter((candidate) => candidate.id !== normalizedAgentId);
     this.snapshot.topics = this.snapshot.topics.map((topic) => {
       const participantIds = topic.participantIds.filter((participantId) => participantId.toLowerCase() !== normalizedAgentId);
-      return participantIds.length === topic.participantIds.length
-        ? topic
-        : { ...topic, participantIds, updatedAt };
+      if (participantIds.length === topic.participantIds.length) return topic;
+      topicsChanged = true;
+      return { ...topic, participantIds, updatedAt };
     });
     await this.persist();
+    this.emit("agents");
+    if (topicsChanged) this.emit("topics");
     return agent;
   }
 
@@ -424,6 +641,7 @@ export class ConsiliumStore {
     };
     this.snapshot.tasks.push(task);
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -438,6 +656,7 @@ export class ConsiliumStore {
     task.status = "claimed";
     task.updatedAt = now();
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -452,6 +671,7 @@ export class ConsiliumStore {
     if (input.workerId !== undefined) task.workerId = input.workerId;
     task.updatedAt = now();
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -463,6 +683,7 @@ export class ConsiliumStore {
     if (task.status === "waiting_for_input") task.status = "pending";
     task.updatedAt = now();
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -477,6 +698,7 @@ export class ConsiliumStore {
     task.status = "awaiting_approval";
     task.updatedAt = approval.createdAt;
     await this.persist();
+    this.emit("tasks", task.topicId);
     return { task, approval };
   }
 
@@ -493,6 +715,7 @@ export class ConsiliumStore {
     task.status = input.decision === "approved" ? "pending" : "waiting_for_input";
     task.updatedAt = approval.resolvedAt;
     await this.persist();
+    this.emit("tasks", task.topicId);
     return { task, approval };
   }
 
@@ -508,6 +731,7 @@ export class ConsiliumStore {
     task.archivedAt ??= now();
     task.updatedAt = now();
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -518,6 +742,7 @@ export class ConsiliumStore {
     delete task.archivedAt;
     task.updatedAt = now();
     await this.persist();
+    this.emit("tasks", task.topicId);
     return task;
   }
 
@@ -525,8 +750,9 @@ export class ConsiliumStore {
     await this.ensureLoaded();
     const taskIndex = this.snapshot.tasks.findIndex((candidate) => candidate.id === id);
     if (taskIndex < 0) return false;
-    this.snapshot.tasks.splice(taskIndex, 1);
+    const [removed] = this.snapshot.tasks.splice(taskIndex, 1);
     await this.persist();
+    this.emit("tasks", removed.topicId);
     return true;
   }
 
@@ -550,6 +776,7 @@ export class ConsiliumStore {
     };
     this.snapshot.authorizations.push(authorization);
     await this.persist();
+    this.emit("authorizations", authorization.topicId);
     return authorization;
   }
 
@@ -563,6 +790,7 @@ export class ConsiliumStore {
     authorization.resolvedBy = input.resolvedBy;
     authorization.decisionNote = input.decisionNote;
     await this.persist();
+    this.emit("authorizations", authorization.topicId);
     return authorization;
   }
 
@@ -577,6 +805,7 @@ export class ConsiliumStore {
     }
     authorization.consumedAt = now();
     await this.persist();
+    this.emit("authorizations", authorization.topicId);
     return authorization;
   }
 }

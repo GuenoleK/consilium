@@ -23,7 +23,7 @@ npm run build
 npm run dev
 ```
 
-Open <http://127.0.0.1:5173>. In VS Code you can instead run the **Consilium: Start** task (`Terminal > Run Task`).
+Open <http://127.0.0.1:5173> in development, or run `npm start` after `npm run build` to serve both API and built UI from <http://127.0.0.1:4337>. In VS Code you can instead run the **Consilium: Start** task (`Terminal > Run Task`).
 
 ### Connect an agent
 
@@ -120,13 +120,14 @@ To open Consilium from another device, run the **Consilium: Remote Access** VS C
 - Messages: `post_message`, `list_messages`, `wait_for_messages`, `post_attachment`, `read_attachment`
 - Agents: `register_agent`, `list_agents`, `disconnect_agent`
 - Approvals: `request_authorization`, `get_authorization`
-- Tasks: `create_task`, `list_tasks`, `get_task`, `claim_task`, `update_task_status`, `add_task_instruction`, `request_approval`, `resolve_approval`, `cancel_task`
+- Tasks: `create_task`, `list_tasks`, `get_task`, `claim_task`, `update_task_status`, `add_task_instruction`, `request_approval`, `cancel_task`
 
 ### Development
 
 ```bash
 npm run typecheck          # all packages
-npm test -w @consilium/mcp # also: -w @consilium/server
+npm test                   # all workspace test suites
+npm run build              # build all packages
 ```
 
 Conventions for contributors and agents are in `AGENTS.md`.

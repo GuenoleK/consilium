@@ -1,4 +1,5 @@
-import { mkdirSync, readFileSync, renameSync, writeFileSync } from "node:fs";
+import { randomUUID } from "node:crypto";
+import { mkdirSync, readFileSync, renameSync, unlinkSync, writeFileSync } from "node:fs";
 import { homedir } from "node:os";
 import { join } from "node:path";
 
@@ -40,13 +41,20 @@ export class ListenerCursorFile {
 
   merge(agentId: string, cursors: ListenerCursorMap) {
     const merged = mergeCursors(this.read(agentId), cursors);
+    const temporary = `${this.path(agentId)}.${process.pid}.${randomUUID()}.tmp`;
     try {
       mkdirSync(this.directory, { recursive: true });
-      const temporary = `${this.path(agentId)}.${process.pid}.tmp`;
       writeFileSync(temporary, JSON.stringify(merged));
-      renameSync(temporary, this.path(agentId));
+      try {
+        renameSync(temporary, this.path(agentId));
+      } catch {
+        // Retry once in case another process briefly holds a read handle on Windows.
+        renameSync(temporary, this.path(agentId));
+      }
     } catch {
       // Persistence is a resume aid; the in-memory cursors stay authoritative for this process.
+    } finally {
+      try { unlinkSync(temporary); } catch { /* Already moved or not created. */ }
     }
     return merged;
   }
