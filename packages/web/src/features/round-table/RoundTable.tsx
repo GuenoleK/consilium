@@ -36,6 +36,7 @@ export function RoundTable() {
   const { t, locale } = useTranslation();
   const {
     topics,
+    topicsLoaded,
     setTopics,
     agents,
     messages,
@@ -81,6 +82,7 @@ export function RoundTable() {
   const replyFocusRequestIdRef = useRef(0);
   const actionErrorTimerRef = useRef<number | undefined>(undefined);
   const activeTopic = topics.find((topic) => topic.id === activeId);
+  const noTopic = topicsLoaded && !topics.length;
   const editedTopic = topics.find((topic) => topic.id === editTopicId);
 
   const showActionError = useCallback(() => {
@@ -200,14 +202,7 @@ export function RoundTable() {
       onConfirm: async (withAgents) => {
         await api.deleteTopic(topicId, withAgents ? onlyHere.map((agent) => agent.id) : []);
         void refreshAgents().catch(() => undefined);
-        const nextTopics = await api.topics();
-        applyTopics(nextTopics);
-        if (activeIdRef.current !== topicId) return;
-        setActiveId(nextTopics[0]?.id);
-        setMessages([]);
-        setReplyTo(undefined);
-        setHasMoreMessagesBefore(false);
-        setTasks([]);
+        applyTopics(await api.topics());
       },
     });
   };
@@ -437,7 +432,7 @@ export function RoundTable() {
         <div className="round-table__topic">
           {leftPanelCollapsed && <button className="round-table__panel-toggle" onClick={() => setLeftPanelCollapsed(false)} aria-label={t("roundTable.header.showTopics")} title={t("roundTable.header.showTopics")} autoFocus><Icon name="left_panel_open" /></button>}
           <button className="round-table__mobile-nav" onClick={() => setMobilePanel("topics")} aria-label={t("roundTable.header.showTopics")}><Icon name="menu" /></button>
-          <div className="round-table__topic-copy"><h1>{activeTopic?.title || t("roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t("roundTable.header.fallbackDescription")}</p>}</div>
+          <div className="round-table__topic-copy"><h1>{activeTopic?.title || t(noTopic ? "roundTable.header.noTopicTitle" : "roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t(noTopic ? "roundTable.header.noTopicDescription" : "roundTable.header.fallbackDescription")}</p>}</div>
         </div>
         <div className="round-table__actions">
           <ConversationActions disabled={!activeId} onEdit={() => setEditTopicId(activeId)} onReset={() => activeId && resetTopic(activeId)} onDelete={() => activeId && deleteTopic(activeId)} />
