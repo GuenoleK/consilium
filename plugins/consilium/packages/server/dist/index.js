@@ -652,9 +652,10 @@ var serve = (options, listeningListener) => {
 };
 
 // packages/server/src/app.ts
+import { randomUUID as randomUUID3 } from "node:crypto";
 import { existsSync as existsSync6 } from "node:fs";
-import { readFile as readFile3, stat as stat2 } from "node:fs/promises";
-import { extname, join as join6, resolve as resolve2, sep } from "node:path";
+import { readFile as readFile4, stat as stat2 } from "node:fs/promises";
+import { extname, isAbsolute as isAbsolute2, join as join6, resolve as resolve2, sep } from "node:path";
 
 // node_modules/hono/dist/compose.js
 var compose = (middleware, onError, onNotFound) => {
@@ -7039,7 +7040,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.3.0";
+var CONSILIUM_VERSION = "0.4.0";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -7086,6 +7087,13 @@ var messageReferenceSchema = external_exports.object({
   body: external_exports.string()
 });
 var conversationToolSchema = external_exports.enum(["claude", "codex", "antigravity"]);
+var agentModelSchema = external_exports.object({ id: external_exports.string(), name: external_exports.string(), efforts: external_exports.array(external_exports.string()) });
+var agentToolSchema = external_exports.object({
+  tool: conversationToolSchema,
+  models: external_exports.array(agentModelSchema),
+  /** For its default model: the levels that all its models with levels accept. */
+  efforts: external_exports.array(external_exports.string())
+});
 var messageNoticeSchema = external_exports.object({
   code: external_exports.enum(["conversation-open", "conversation-remote", "conversation-failed"]),
   agentName: external_exports.string(),
@@ -7124,7 +7132,13 @@ var agentSchema = external_exports.object({
   activeTopicId: external_exports.string().optional(),
   activeTopicTitle: external_exports.string().optional(),
   /** Set when the agent is a saved conversation woken up by Consilium, not a connected process. */
-  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).optional(),
+  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).extend({
+    /** Chosen by the user for an agent created from Consilium. */
+    model: external_exports.string().optional(),
+    effort: external_exports.string().optional(),
+    /** Its tool creates it with the first message, and only then gives its real identifier. */
+    fresh: external_exports.boolean().optional()
+  }).optional(),
   lastSeenAt: external_exports.string()
 });
 var taskInstructionSchema = external_exports.object({
@@ -7264,6 +7278,19 @@ var textOf = (value) => typeof value === "string" ? value : "";
 // packages/server/src/conversations/antigravityConversations.ts
 var readOnlySettings = JSON.stringify({ permissions: { deny: ["write_file(*)", "edit_file(*)", "command(*)", "unsandboxed(*)", "mcp(*/*)", "execute_url(*)"] } }, null, 2);
 var changingKinds = /* @__PURE__ */ new Set(["edit", "delete", "move", "execute"]);
+var modelsFreshnessMs = 60 * 6e4;
+var readModels = (output) => {
+  const models2 = /* @__PURE__ */ new Map();
+  for (const line of output.split("\n")) {
+    const [, id, effort, name] = /^([a-z][\w.-]*?)(?:-(low|medium|high|xhigh))?\t(.+?)\s*$/i.exec(line) ?? [];
+    if (!id) continue;
+    const model = models2.get(id) ?? { id, name: effort ? name.replace(/ \([^)]*\)$/, "") : name, efforts: [] };
+    if (effort) model.efforts.push(effort);
+    models2.set(id, model);
+  }
+  const order = ["low", "medium", "high", "xhigh"];
+  return [...models2.values()].map((model) => ({ ...model, efforts: order.filter((effort) => model.efforts.includes(effort)) }));
+};
 var folderOf = (workspaces) => {
   try {
     const [uri] = JSON.parse(workspaces);
@@ -7317,6 +7344,7 @@ var createAntigravityConversations = ({
     }));
     return conversations.filter((conversation) => conversation !== void 0);
   };
+  let knownModels;
   const writeReadOnlySettings = async () => {
     const path = relative(space, settingsDirectory);
     if (isAbsolute(path) || resolve(space, path) !== resolve(settingsDirectory)) throw new Error("Antigravity cannot be limited to reading from this folder");
@@ -7324,7 +7352,101 @@ var createAntigravityConversations = ({
     await writeFile(join2(settingsDirectory, "settings.json"), readOnlySettings, "utf8");
     return path;
   };
+  const answerFrom = async (id, { cwd, model, effort }, prompt, signal) => {
+    if (!command) throw new Error("Antigravity was not found on this computer");
+    if (!existsSync3(cwd)) throw new Error("The folder of this conversation no longer exists");
+    const settings = await writeReadOnlySettings();
+    signal.throwIfAborted();
+    return new Promise((resolveAnswer, reject) => {
+      const { child, stop } = startCommand(command, [...commandArguments, "acp", "--cli_dir_name", settings], cwd);
+      const pending = /* @__PURE__ */ new Map();
+      let requests = 0;
+      let answer = "";
+      let answering = false;
+      let journal = "";
+      let done = false;
+      const finish = (settle) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        child.stdin.end();
+        const leaving = setTimeout(stop, 5e3);
+        const left = () => {
+          clearTimeout(leaving);
+          settle();
+        };
+        if (child.exitCode !== null || child.signalCode !== null || !child.pid) left();
+        else child.once("close", left);
+      };
+      const fail = (error) => finish(() => reject(error));
+      const failNow = (error) => {
+        stop();
+        fail(error);
+      };
+      const abort = () => failNow(new Error("Stopped"));
+      const timer = setTimeout(() => failNow(new Error("No answer in time")), conversationAnswerTimeoutMs);
+      signal.addEventListener("abort", abort, { once: true });
+      const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}
+`);
+      const call = (method, params) => new Promise((resolveCall, rejectCall) => {
+        pending.set(++requests, { resolve: resolveCall, reject: rejectCall });
+        send({ id: requests, method, params });
+      });
+      child.on("error", fail);
+      child.on("close", () => fail(new Error("Antigravity stopped before answering")));
+      child.stderr.setEncoding("utf8").on("data", (chunk) => {
+        journal = (journal + chunk).slice(-5e4);
+      });
+      createInterface({ input: child.stdout }).on("line", (line) => {
+        let message;
+        try {
+          message = JSON.parse(line);
+        } catch {
+          return;
+        }
+        const { id: messageId, method, params, error } = message;
+        if (messageId !== void 0 && method) {
+          const refusal = params?.options?.find(({ kind }) => kind === "reject_once");
+          send(method === "session/request_permission" ? { id: messageId, result: { outcome: refusal ? { outcome: "selected", optionId: refusal.optionId } : { outcome: "cancelled" } } } : { id: messageId, error: { code: -32601, message: "Not available" } });
+        } else if (messageId !== void 0) {
+          if (error) pending.get(messageId)?.reject(new Error(error.message || "Antigravity refused the request"));
+          else pending.get(messageId)?.resolve(message.result);
+          pending.delete(messageId);
+        } else if (answering) {
+          const update = params?.update;
+          if (update?.sessionUpdate === "agent_message_chunk") answer += update.content?.text ?? "";
+          else if (update?.sessionUpdate === "tool_call") answer = "";
+          if (update?.status === "completed" && changingKinds.has(update.kind ?? "")) failNow(new Error("Antigravity did not stay limited to reading: it was stopped"));
+        }
+      });
+      void (async () => {
+        await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "consilium", version: "1" } });
+        const created = id ? void 0 : await call("session/new", { cwd, mcpServers: [] });
+        if (id) await call("session/load", { sessionId: id, cwd, mcpServers: [] });
+        const sessionId = id ?? created?.sessionId;
+        if (!sessionId || !conversationId.test(sessionId)) throw new Error("Antigravity did not say which conversation it created");
+        await new Promise((wait) => setTimeout(wait, 200));
+        if (/Failed to load CLI settings|creating log file directory/.test(journal)) throw new Error("Antigravity could not be limited to reading: it was not called");
+        if (model) await call("session/set_config_option", { sessionId, configId: "model", value: model });
+        if (effort) await call("session/set_config_option", { sessionId, configId: "thought_level", value: effort });
+        answering = true;
+        await call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
+        if (!answer.trim()) throw new Error("Antigravity gave no answer");
+        finish(() => resolveAnswer({ id: sessionId, answer: answer.trim() }));
+      })().catch(fail);
+    });
+  };
   return {
+    async models() {
+      if (!command) return void 0;
+      if (!knownModels || Date.now() - knownModels.at > modelsFreshnessMs) {
+        const models2 = await runCommand(command, [...commandArguments, "models"], { timeoutMs: 15e3 }).then(readModels, () => []);
+        if (!models2.length) return [];
+        knownModels = { at: Date.now(), models: models2 };
+      }
+      return knownModels.models;
+    },
     async list() {
       if (!command) return [];
       return (await readStored()).slice(0, conversationListLimit);
@@ -7332,93 +7454,17 @@ var createAntigravityConversations = ({
     async isOpen(id) {
       return exists(id) && isHeld(space, id);
     },
-    async ask({ id, cwd }, prompt, signal) {
-      if (!command) throw new Error("Antigravity was not found on this computer");
-      if (!exists(id)) throw new Error("This conversation no longer exists");
-      if (!existsSync3(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const settings = await writeReadOnlySettings();
-      signal.throwIfAborted();
-      return new Promise((resolveAnswer, reject) => {
-        const { child, stop } = startCommand(command, [...commandArguments, "acp", "--cli_dir_name", settings], cwd);
-        const pending = /* @__PURE__ */ new Map();
-        let requests = 0;
-        let answer = "";
-        let answering = false;
-        let journal = "";
-        let done = false;
-        const finish = (settle) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          signal.removeEventListener("abort", abort);
-          child.stdin.end();
-          const leaving = setTimeout(stop, 5e3);
-          const left = () => {
-            clearTimeout(leaving);
-            settle();
-          };
-          if (child.exitCode !== null || child.signalCode !== null || !child.pid) left();
-          else child.once("close", left);
-        };
-        const fail = (error) => finish(() => reject(error));
-        const failNow = (error) => {
-          stop();
-          fail(error);
-        };
-        const abort = () => failNow(new Error("Stopped"));
-        const timer = setTimeout(() => failNow(new Error("No answer in time")), conversationAnswerTimeoutMs);
-        signal.addEventListener("abort", abort, { once: true });
-        const send = (message) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}
-`);
-        const call = (method, params) => new Promise((resolveCall, rejectCall) => {
-          pending.set(++requests, { resolve: resolveCall, reject: rejectCall });
-          send({ id: requests, method, params });
-        });
-        child.on("error", fail);
-        child.on("close", () => fail(new Error("Antigravity stopped before answering")));
-        child.stderr.setEncoding("utf8").on("data", (chunk) => {
-          journal = (journal + chunk).slice(-5e4);
-        });
-        createInterface({ input: child.stdout }).on("line", (line) => {
-          let message;
-          try {
-            message = JSON.parse(line);
-          } catch {
-            return;
-          }
-          const { id: messageId, method, params, error } = message;
-          if (messageId !== void 0 && method) {
-            const refusal = params?.options?.find(({ kind }) => kind === "reject_once");
-            send(method === "session/request_permission" ? { id: messageId, result: { outcome: refusal ? { outcome: "selected", optionId: refusal.optionId } : { outcome: "cancelled" } } } : { id: messageId, error: { code: -32601, message: "Not available" } });
-          } else if (messageId !== void 0) {
-            if (error) pending.get(messageId)?.reject(new Error(error.message || "Antigravity refused the request"));
-            else pending.get(messageId)?.resolve(message.result);
-            pending.delete(messageId);
-          } else if (answering) {
-            const update = params?.update;
-            if (update?.sessionUpdate === "agent_message_chunk") answer += update.content?.text ?? "";
-            else if (update?.sessionUpdate === "tool_call") answer = "";
-            if (update?.status === "completed" && changingKinds.has(update.kind ?? "")) failNow(new Error("Antigravity did not stay limited to reading: it was stopped"));
-          }
-        });
-        void (async () => {
-          await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "consilium", version: "1" } });
-          await call("session/load", { sessionId: id, cwd, mcpServers: [] });
-          await new Promise((wait) => setTimeout(wait, 200));
-          if (/Failed to load CLI settings|creating log file directory/.test(journal)) throw new Error("Antigravity could not be limited to reading: it was not called");
-          answering = true;
-          await call("session/prompt", { sessionId: id, prompt: [{ type: "text", text: prompt }] });
-          if (!answer.trim()) throw new Error("Antigravity gave no answer");
-          finish(() => resolveAnswer(answer.trim()));
-        })().catch(fail);
-      });
-    }
+    async ask({ id, ...choices }, prompt, signal) {
+      if (command && !exists(id)) throw new Error("This conversation no longer exists");
+      return (await answerFrom(id, choices, prompt, signal)).answer;
+    },
+    start: ({ name: _name, ...choices }, prompt, signal) => answerFrom(void 0, choices, prompt, signal)
   };
 };
 
 // packages/server/src/conversations/codexConversations.ts
 import { existsSync as existsSync4 } from "node:fs";
-import { readdir } from "node:fs/promises";
+import { readdir, readFile as readFile2 } from "node:fs/promises";
 import { homedir as homedir3 } from "node:os";
 import { basename as basename2, join as join3 } from "node:path";
 var stateFile = /^state_(\d+)\.sqlite$/;
@@ -7426,14 +7472,14 @@ var runCodex = () => {
   const command = findCommand("codex");
   return command ? (args, options) => runCommand(command, args, options) : void 0;
 };
-var readAnswer = (output) => {
-  const events = output.split("\n").flatMap((line) => {
-    try {
-      return [JSON.parse(line)];
-    } catch {
-      return [];
-    }
-  });
+var readEvents = (output) => output.split("\n").flatMap((line) => {
+  try {
+    return [JSON.parse(line)];
+  } catch {
+    return [];
+  }
+});
+var readAnswer = (events) => {
   const failure = events.find(({ type }) => type === "turn.failed" || type === "error");
   const answer = events.findLast(({ type, item }) => type === "item.completed" && item?.type === "agent_message")?.item?.text?.trim();
   if (events.some(({ type }) => type === "turn.completed") && answer) return answer;
@@ -7460,50 +7506,70 @@ var createCodexConversations = (directory = process.env.CODEX_HOME || join3(home
       }];
     }).slice(0, conversationListLimit);
   };
+  const answerFrom = async (conversation, { cwd, model, effort }, prompt, signal) => {
+    if (!run2) throw new Error("Codex was not found on this computer");
+    if (!existsSync4(cwd)) throw new Error("The folder of this conversation no longer exists");
+    try {
+      const events = readEvents(await run2([
+        "exec",
+        "--sandbox",
+        "read-only",
+        "--ignore-user-config",
+        "--skip-git-repo-check",
+        "-c",
+        "approval_policy=never",
+        "-c",
+        "windows.sandbox=unelevated",
+        ...model && modelName.test(model) ? ["--model", model] : [],
+        ...effort && modelName.test(effort) ? ["-c", `model_reasoning_effort=${effort}`] : [],
+        ...conversation,
+        "-"
+      ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs }));
+      return { answer: readAnswer(events), id: events.find(({ type }) => type === "thread.started")?.thread_id };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : String(error);
+      if (message.includes("already has an active writer")) throw new ConversationOpenError(message);
+      throw new Error(message.split("\n").findLast((line) => line.startsWith("Error: "))?.slice(7) ?? message);
+    }
+  };
   return {
+    async models() {
+      if (!run2) return void 0;
+      const cache = await readFile2(join3(directory, "models_cache.json"), "utf8").then((text) => JSON.parse(text)).catch(() => void 0);
+      return (Array.isArray(cache?.models) ? cache.models : []).flatMap(({ slug, display_name, visibility, supported_reasoning_levels }) => {
+        if (!slug || !modelName.test(slug) || visibility !== "list") return [];
+        const efforts2 = (supported_reasoning_levels ?? []).flatMap(({ effort }) => effort && modelName.test(effort) && effort !== "persistent" ? [effort] : []);
+        return [{ id: slug, name: display_name || slug, efforts: efforts2 }];
+      });
+    },
     async list() {
       if (!run2) return [];
       return (await readStored()).map(({ model: _model, ...conversation }) => ({ ...conversation, tool: "codex", open: false }));
     },
     // Codex keeps a conversation to one writer and says so when it is called.
     isOpen: async () => false,
-    async ask({ id, cwd }, prompt, signal) {
-      if (!run2) throw new Error("Codex was not found on this computer");
-      if (!existsSync4(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const model = (await readStored()).find((conversation) => conversation.id === id)?.model;
-      try {
-        return readAnswer(await run2([
-          "exec",
-          "--sandbox",
-          "read-only",
-          "--ignore-user-config",
-          "--skip-git-repo-check",
-          "-c",
-          "approval_policy=never",
-          "-c",
-          "windows.sandbox=unelevated",
-          ...model && modelName.test(model) ? ["--model", model] : [],
-          "resume",
-          "--json",
-          id,
-          "-"
-        ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs }));
-      } catch (error) {
-        const message = error instanceof Error ? error.message : String(error);
-        if (message.includes("already has an active writer")) throw new ConversationOpenError(message);
-        throw new Error(message.split("\n").findLast((line) => line.startsWith("Error: "))?.slice(7) ?? message);
-      }
+    async ask({ id, model, ...choices }, prompt, signal) {
+      const lastModel = model ?? (await readStored()).find((conversation) => conversation.id === id)?.model;
+      return (await answerFrom(["resume", "--json", id], { ...choices, model: lastModel }, prompt, signal)).answer;
+    },
+    async start({ name: _name, ...choices }, prompt, signal) {
+      const { id, answer } = await answerFrom(["--json"], choices, prompt, signal);
+      if (!id || !conversationId.test(id)) throw new Error("Codex did not say which conversation it created");
+      return { id, answer };
     }
   };
 };
 
 // packages/server/src/conversations/claudeConversations.ts
+import { randomUUID } from "node:crypto";
 import { existsSync as existsSync5 } from "node:fs";
 import { open, readdir as readdir2, stat } from "node:fs/promises";
 import { homedir as homedir4 } from "node:os";
 import { basename as basename3, join as join4 } from "node:path";
 var sessionFile = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
 var endBytes = 64 * 1024;
+var efforts = ["low", "medium", "high", "xhigh", "max"];
+var models = ["fable", "opus", "sonnet", "haiku"].map((id) => ({ id, name: `${id[0].toUpperCase()}${id.slice(1)}`, efforts }));
 var parseEntries = (text) => text.split("\n").flatMap((line) => {
   try {
     return [JSON.parse(line)];
@@ -7574,7 +7640,29 @@ var createClaudeConversations = (configDirectory = process.env.CLAUDE_CONFIG_DIR
     const sessions = JSON.parse(await run2(["agents", "--json"], { timeoutMs: 2e4 }));
     return new Set(sessions.flatMap(({ sessionId }) => sessionId ? [sessionId] : []));
   };
+  const answerFrom = async (conversation, { cwd, model, effort }, prompt, signal) => {
+    if (!run2) throw new Error("Claude Code was not found on this computer");
+    if (!existsSync5(cwd)) throw new Error("The folder of this conversation no longer exists");
+    const output = await run2([
+      "-p",
+      ...conversation,
+      "--output-format",
+      "json",
+      "--restricted",
+      "--strict-mcp-config",
+      "--permission-prompts",
+      "none",
+      "--tools",
+      "Read,Grep,Glob",
+      ...model && modelName.test(model) ? ["--model", model] : [],
+      ...effort && modelName.test(effort) ? ["--effort", effort] : []
+    ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs });
+    const answer = JSON.parse(output);
+    if (answer.is_error || !answer.result?.trim()) throw new Error(answer.result?.trim() || "Claude Code gave no answer");
+    return answer.result.trim();
+  };
   return {
+    models: async () => run2 && models,
     async list() {
       if (!run2) return [];
       const [stored, openIds] = await Promise.all([listStored(), listOpenIds()]);
@@ -7583,27 +7671,13 @@ var createClaudeConversations = (configDirectory = process.env.CLAUDE_CONFIG_DIR
     async isOpen(id) {
       return (await listOpenIds()).has(id);
     },
-    async ask({ id, cwd }, prompt, signal) {
-      if (!run2) throw new Error("Claude Code was not found on this computer");
-      if (!existsSync5(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const model = (await listStored()).find((conversation) => conversation.id === id)?.model;
-      const output = await run2([
-        "-p",
-        "--resume",
-        id,
-        "--output-format",
-        "json",
-        "--restricted",
-        "--strict-mcp-config",
-        "--permission-prompts",
-        "none",
-        "--tools",
-        "Read,Grep,Glob",
-        ...model && modelName.test(model) ? ["--model", model] : []
-      ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs });
-      const answer = JSON.parse(output);
-      if (answer.is_error || !answer.result?.trim()) throw new Error(answer.result?.trim() || "Claude Code gave no answer");
-      return answer.result.trim();
+    async ask({ id, model, ...choices }, prompt, signal) {
+      const lastModel = model ?? (await listStored()).find((conversation) => conversation.id === id)?.model;
+      return answerFrom(["--resume", id], { ...choices, model: lastModel }, prompt, signal);
+    },
+    async start({ name, ...choices }, prompt, signal) {
+      const id = randomUUID();
+      return { id, answer: await answerFrom(["--session-id", id, "--name", name], choices, prompt, signal) };
     }
   };
 };
@@ -7612,8 +7686,8 @@ var createClaudeConversations = (configDirectory = process.env.CLAUDE_CONFIG_DIR
 var contextMessages = 20;
 var contextCharacters = 8e3;
 var everyone = /* @__PURE__ */ new Set(["all", "tous"]);
-var unreadMessages = (messages, agentId, lastReadId) => {
-  const lastRead = messages.findLastIndex((message) => lastReadId ? message.id === lastReadId : message.authorId === agentId);
+var unreadMessages = (messages, agentId, { lastReadId, fresh }) => {
+  const lastRead = fresh ? -1 : messages.findLastIndex((message) => lastReadId ? message.id === lastReadId : message.authorId === agentId);
   const selected = [];
   let characters = 0;
   for (const message of messages.slice(lastRead + 1).filter(({ authorKind, authorId }) => authorKind !== "system" && authorId !== agentId).slice(-contextMessages).reverse()) {
@@ -7692,14 +7766,16 @@ var ConversationCaller = class {
     const tool = this.tools[conversation.tool];
     await this.store.setConversationActivity(agentId, topic);
     try {
-      if (await tool.isOpen(conversation.id)) {
+      if (!conversation.fresh && await tool.isOpen(conversation.id)) {
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }
-      const readKey = `${conversation.id}:${topicId}`;
-      const messages = unreadMessages(await this.store.listMessages(topicId), agentId, this.lastReadIds.get(readKey));
-      const answer = await tool.ask(conversation, buildPrompt(agent, topic, messages), signal);
-      if (messages.length) this.lastReadIds.set(readKey, messages.at(-1).id);
+      const { fresh, cwd, model, effort } = conversation;
+      const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
+      const prompt = buildPrompt(agent, topic, messages);
+      const { id, answer } = fresh ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal) : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
+      if (fresh) await this.store.setConversationCreated(agentId, conversation.id, id);
+      if (messages.length) this.lastReadIds.set(`${id}:${topicId}`, messages.at(-1).id);
       if (!signal.aborted) await this.post(topicId, agent, answer);
     } catch (error) {
       if (signal.aborted) return;
@@ -7747,12 +7823,64 @@ ${notice.detail}` : ""}`
   }
 };
 
+// packages/server/src/folderPicker.ts
+var windowsScript = `
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = New-Object Text.UTF8Encoding $false
+Add-Type -AssemblyName System.Windows.Forms
+Add-Type -TypeDefinition @'
+using System;
+using System.Runtime.InteropServices;
+[ComImport, Guid("43826D1E-E718-42EE-BC55-A1E261C37BFE"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IShellItem { void BindToHandler(); void GetParent(); void GetDisplayName(uint form, [MarshalAs(UnmanagedType.LPWStr)] out string name); }
+[ComImport, Guid("42F85136-DB7E-439C-85F1-E4075D135FC8"), InterfaceType(ComInterfaceType.InterfaceIsIUnknown)]
+interface IFileDialog {
+  [PreserveSig] int Show(IntPtr owner);
+  void SetFileTypes(); void SetFileTypeIndex(); void GetFileTypeIndex(); void Advise(); void Unadvise();
+  void SetOptions(uint options); void GetOptions(out uint options);
+  void SetDefaultFolder(); void SetFolder(); void GetFolder(); void GetCurrentSelection(); void SetFileName(); void GetFileName();
+  void SetTitle(); void SetOkButtonLabel(); void SetFileNameLabel(); void GetResult(out IShellItem item);
+}
+public static class FolderPicker {
+  public static string Pick(IntPtr owner) {
+    var dialog = (IFileDialog)Activator.CreateInstance(Type.GetTypeFromCLSID(new Guid("DC1C5A9C-E88A-4DDE-A5A1-60F82A20AEF7")));
+    uint options; dialog.GetOptions(out options); dialog.SetOptions(options | 0x20 | 0x40);
+    int result = dialog.Show(owner);
+    if (result == unchecked((int)0x800704C7)) return "";
+    Marshal.ThrowExceptionForHR(result);
+    IShellItem item; dialog.GetResult(out item);
+    string path; item.GetDisplayName(0x80058000, out path); return path;
+  }
+}
+'@
+$owner = New-Object Windows.Forms.Form -Property @{ TopMost = $true; ShowInTaskbar = $false; Opacity = 0; StartPosition = 'CenterScreen'; FormBorderStyle = 'None' }
+$owner.Show(); $owner.Activate()
+[Console]::Out.Write([FolderPicker]::Pick($owner.Handle))
+$owner.Close()
+`;
+var pickers = {
+  win32: { command: "powershell", args: ["-NoProfile", "-NonInteractive", "-STA", "-EncodedCommand", Buffer.from(windowsScript, "utf16le").toString("base64")] },
+  darwin: { command: "osascript", args: ["-e", "try", "-e", "POSIX path of (choose folder)", "-e", "on error number -128", "-e", 'return ""', "-e", "end try"] },
+  linux: { command: "zenity", args: ["--file-selection", "--directory"] }
+};
+var pickFolder = async (signal) => {
+  const picker = pickers[process.platform];
+  const command = picker && findCommand(picker.command);
+  if (!command) throw new Error("No folder window on this system");
+  try {
+    return (await runCommand(command, picker.args, { signal, timeoutMs: 10 * 6e4 })).trim();
+  } catch (error) {
+    if (process.platform === "linux" && error instanceof Error && error.message.endsWith("code 1")) return "";
+    throw error;
+  }
+};
+
 // packages/server/src/remoteRequest.ts
 var REMOTE_REQUEST_HEADER = "x-consilium-remote";
 
 // packages/server/src/store.ts
-import { randomUUID } from "node:crypto";
-import { mkdir as mkdir2, readFile as readFile2, rename, unlink, writeFile as writeFile2 } from "node:fs/promises";
+import { randomUUID as randomUUID2 } from "node:crypto";
+import { mkdir as mkdir2, readFile as readFile3, rename, unlink, writeFile as writeFile2 } from "node:fs/promises";
 import { dirname, join as join5 } from "node:path";
 import { homedir as homedir5 } from "node:os";
 var now = () => (/* @__PURE__ */ new Date()).toISOString();
@@ -7777,7 +7905,7 @@ var codePattern = /```[\s\S]*?(?:```|$)|`[^`\r\n]*`/g;
 var stripCode = (body) => body.replace(codePattern, " ");
 var initialSnapshot = () => {
   const createdAt = now();
-  const topicId = randomUUID();
+  const topicId = randomUUID2();
   return {
     topics: [{
       id: topicId,
@@ -7790,7 +7918,7 @@ var initialSnapshot = () => {
       participantIds: ["human"]
     }],
     messages: [{
-      id: randomUUID(),
+      id: randomUUID2(),
       topicId,
       authorId: "system",
       authorName: "Consilium",
@@ -7856,7 +7984,7 @@ var ConsiliumStore = class {
     if (this.loadPromise) return this.loadPromise;
     this.loadPromise = (async () => {
       try {
-        const raw2 = await readFile2(this.filePath, "utf8");
+        const raw2 = await readFile3(this.filePath, "utf8");
         this.snapshot = JSON.parse(raw2);
         this.snapshot.attachments ??= [];
         this.snapshot.tasks ??= [];
@@ -7902,7 +8030,7 @@ var ConsiliumStore = class {
   }
   persist() {
     const snapshotText = JSON.stringify(this.snapshot, null, 2);
-    const temporaryPath = `${this.filePath}.${process.pid}.${randomUUID()}.tmp`;
+    const temporaryPath = `${this.filePath}.${process.pid}.${randomUUID2()}.tmp`;
     const writeSnapshot = async () => {
       await mkdir2(dirname(this.filePath), { recursive: true });
       try {
@@ -7954,7 +8082,7 @@ var ConsiliumStore = class {
   async createTopic(input) {
     await this.ensureLoaded();
     const createdAt = now();
-    const id = randomUUID();
+    const id = randomUUID2();
     const usedTopicMentionKeys = new Set(this.snapshot.topics.map((topic2) => topic2.mentionKey.toLowerCase()));
     const topic = {
       id,
@@ -8104,7 +8232,7 @@ var ConsiliumStore = class {
     const latestCreatedAt = this.snapshot.messages.at(-1)?.createdAt;
     const currentTimestamp = now();
     const createdAt = latestCreatedAt && latestCreatedAt >= currentTimestamp ? new Date(new Date(latestCreatedAt).getTime() + 1).toISOString() : currentTimestamp;
-    const message = { ...input, id: randomUUID(), mentions: [...new Set(mentions)], topicMentions, createdAt };
+    const message = { ...input, id: randomUUID2(), mentions: [...new Set(mentions)], topicMentions, createdAt };
     this.snapshot.messages.push(message);
     const topicList = this.messagesByTopic.get(message.topicId);
     if (topicList) topicList.push(message);
@@ -8120,7 +8248,7 @@ var ConsiliumStore = class {
   async saveAttachment(topicId, file) {
     await this.ensureLoaded();
     if (!this.snapshot.topics.some((topic) => topic.id === topicId)) throw new Error("Topic not found");
-    const id = randomUUID();
+    const id = randomUUID2();
     const attachment = {
       id,
       topicId,
@@ -8140,7 +8268,7 @@ var ConsiliumStore = class {
     const attachment = this.snapshot.attachments.find((candidate) => candidate.id === id);
     if (!attachment) return void 0;
     try {
-      return { attachment, data: await readFile2(join5(this.mediaDirectory, id)) };
+      return { attachment, data: await readFile3(join5(this.mediaDirectory, id)) };
     } catch (error) {
       if (error?.code === "ENOENT") return void 0;
       throw error;
@@ -8246,6 +8374,23 @@ var ConsiliumStore = class {
     this.emit("agents");
     return this.addParticipant(topicId, id);
   }
+  /** Without a level, the tool chooses. It counts from the next answer. */
+  async setConversationEffort(agentId, effort) {
+    const agent = await this.getAgent(agentId);
+    if (!agent?.conversation) throw new Error("Agent conversation not found");
+    agent.conversation = { ...agent.conversation, effort };
+    await this.persist();
+    this.emit("agents");
+    return agent;
+  }
+  /** The tool of a new agent created its conversation: it is called by its real identifier from now on. */
+  async setConversationCreated(agentId, temporaryId, id) {
+    const agent = await this.getAgent(agentId);
+    if (agent?.conversation?.id !== temporaryId) return;
+    agent.conversation = { ...agent.conversation, id, fresh: void 0 };
+    await this.persist();
+    this.emit("agents");
+  }
   /** The topic whose answer a conversation is preparing, or nothing when it is at rest. A disconnected one stays so at the end. */
   async setConversationActivity(id, topic) {
     const agent = await this.getAgent(id);
@@ -8306,7 +8451,7 @@ var ConsiliumStore = class {
     }
     const createdAt = now();
     const task = {
-      id: randomUUID(),
+      id: randomUUID2(),
       ...input,
       status: "pending",
       progress: 0,
@@ -8352,7 +8497,7 @@ var ConsiliumStore = class {
     await this.ensureLoaded();
     const task = this.snapshot.tasks.find((candidate) => candidate.id === id);
     if (!task) return void 0;
-    task.instructions.push({ id: randomUUID(), taskId: id, ...input, createdAt: now() });
+    task.instructions.push({ id: randomUUID2(), taskId: id, ...input, createdAt: now() });
     if (task.status === "waiting_for_input") task.status = "pending";
     task.updatedAt = now();
     await this.persist();
@@ -8364,7 +8509,7 @@ var ConsiliumStore = class {
     const task = this.snapshot.tasks.find((candidate) => candidate.id === id);
     if (!task) return void 0;
     const approval = {
-      id: randomUUID(),
+      id: randomUUID2(),
       taskId: id,
       ...input,
       status: "pending",
@@ -8438,7 +8583,7 @@ var ConsiliumStore = class {
     await this.ensureLoaded();
     if (!this.snapshot.topics.some((topic) => topic.id === input.topicId)) throw new Error("Topic not found");
     const authorization = {
-      id: randomUUID(),
+      id: randomUUID2(),
       ...input,
       status: "pending",
       createdAt: now()
@@ -8616,7 +8761,8 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     if (!parsedId.success) return context.json({ error: "Invalid agent id" }, 400);
     return context.json(await store.removeParticipant(context.req.param("id"), parsedId.data));
   });
-  app.use("/api/conversations", async (context, next) => isRemote(context) ? context.json({ error: "Only available on the computer where Consilium runs" }, 403) : next());
+  const isForeign = (context) => isRemote(context) || !allowedOrigins.includes(context.req.header("origin") ?? allowedOrigins[0]);
+  app.use("/api/conversations/*", async (context, next) => isForeign(context) ? context.json({ error: "Only available on the computer where Consilium runs" }, 403) : next());
   app.get("/api/conversations", async (context) => {
     const lists = await Promise.allSettled(Object.values(conversationTools).map((tool) => tool.list()));
     const failures = lists.filter((list) => list.status === "rejected");
@@ -8636,6 +8782,42 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     if (!found) return context.json({ error: "Conversation not found" }, 404);
     const { tool, id, title, cwd } = found;
     return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
+  });
+  const listAgentTools = async () => (await Promise.all(Object.entries(conversationTools).map(async ([tool, { models: models2 }]) => {
+    const found = await models2();
+    if (!found) return [];
+    const levels = found.flatMap(({ efforts: efforts2 }) => efforts2.length ? [efforts2] : []);
+    return [{ tool, models: found, efforts: (levels[0] ?? []).filter((effort) => levels.every((other) => other.includes(effort))) }];
+  }))).flat();
+  app.get("/api/conversations/tools", async (context) => context.json(await listAgentTools()));
+  app.patch("/api/conversations/agents/:agentId", async (context) => {
+    const agentId = agentIdSchema.parse(context.req.param("agentId"));
+    const { effort } = external_exports.object({ effort: external_exports.string().nullable() }).parse(await context.req.json());
+    const conversation = (await store.getAgent(agentId))?.conversation;
+    const found = conversation && (await listAgentTools()).find(({ tool }) => tool === conversation.tool);
+    const efforts2 = (found?.models.find(({ id }) => id === conversation?.model) ?? found)?.efforts;
+    if (effort && !efforts2?.includes(effort)) return context.json({ error: "Reasoning level not found" }, 404);
+    return context.json(await store.setConversationEffort(agentId, effort ?? void 0));
+  });
+  app.post("/api/conversations/folder", async (context) => context.json({ path: await (options.pickFolder ?? pickFolder)(context.req.raw.signal) }));
+  app.post("/api/conversations/new", async (context) => {
+    const { topicId, agentId, name, tool, cwd, model, effort } = external_exports.object({
+      topicId: external_exports.string().min(1),
+      tool: conversationSchema.shape.tool,
+      cwd: external_exports.string().trim().min(1).max(1e3),
+      agentId: agentIdSchema,
+      name: external_exports.string().trim().min(1).max(80),
+      model: external_exports.string().optional(),
+      effort: external_exports.string().optional()
+    }).parse(await context.req.json());
+    const found = (await listAgentTools()).find((candidate) => candidate.tool === tool);
+    if (!found) return context.json({ error: "Tool not found" }, 404);
+    const chosen = model ? found.models.find(({ id }) => id === model) : found;
+    if (!chosen) return context.json({ error: "Model not found" }, 404);
+    if (effort && !chosen.efforts.includes(effort)) return context.json({ error: "Reasoning level not found" }, 404);
+    const isFolder = isAbsolute2(cwd) && await stat2(cwd).then((info) => info.isDirectory(), () => false);
+    if (!isFolder) return context.json({ error: "This folder does not exist" }, 422);
+    return context.json(await store.seatConversation(topicId, agentId, name, { tool, id: randomUUID3(), title: name, cwd: resolve2(cwd), model, effort, fresh: true }), 201);
   });
   app.get("/api/search", async (context) => {
     const query = external_exports.object({
@@ -8858,7 +9040,7 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     const rootDir = resolve2(options.staticDir);
     const indexPath = join6(rootDir, "index.html");
     const serveStatic = async (filePath, headOnly, cacheControl) => {
-      const content = headOnly ? void 0 : await readFile3(filePath);
+      const content = headOnly ? void 0 : await readFile4(filePath);
       const mimeType = staticMimeTypes[extname(filePath).toLowerCase()] || "application/octet-stream";
       return new Response(content ?? null, {
         headers: {

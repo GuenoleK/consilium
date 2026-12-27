@@ -4122,12 +4122,12 @@ var init_zod = __esm({
 });
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION, AGENT_ID_PATTERN, agentIdSchema, MAX_ATTACHMENT_MB, MAX_ATTACHMENT_BYTES, participantKindSchema, agentStatusSchema, taskStatusSchema, approvalStatusSchema, authorizationStatusSchema, riskLevelSchema, attachmentSchema, topicReferenceSchema, topicSchema, messageReferenceSchema, conversationToolSchema, messageNoticeSchema, messageSchema, conversationSchema, agentSchema, taskInstructionSchema, approvalRequestSchema, authorizationRequestSchema, taskSchema;
+var CONSILIUM_VERSION, AGENT_ID_PATTERN, agentIdSchema, MAX_ATTACHMENT_MB, MAX_ATTACHMENT_BYTES, participantKindSchema, agentStatusSchema, taskStatusSchema, approvalStatusSchema, authorizationStatusSchema, riskLevelSchema, attachmentSchema, topicReferenceSchema, topicSchema, messageReferenceSchema, conversationToolSchema, agentModelSchema, agentToolSchema, messageNoticeSchema, messageSchema, conversationSchema, agentSchema, taskInstructionSchema, approvalRequestSchema, authorizationRequestSchema, taskSchema;
 var init_dist = __esm({
   "packages/core/dist/index.js"() {
     "use strict";
     init_zod();
-    CONSILIUM_VERSION = "0.3.0";
+    CONSILIUM_VERSION = "0.4.0";
     AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
     MAX_ATTACHMENT_MB = 25;
@@ -4170,6 +4170,13 @@ var init_dist = __esm({
       body: external_exports.string()
     });
     conversationToolSchema = external_exports.enum(["claude", "codex", "antigravity"]);
+    agentModelSchema = external_exports.object({ id: external_exports.string(), name: external_exports.string(), efforts: external_exports.array(external_exports.string()) });
+    agentToolSchema = external_exports.object({
+      tool: conversationToolSchema,
+      models: external_exports.array(agentModelSchema),
+      /** For its default model: the levels that all its models with levels accept. */
+      efforts: external_exports.array(external_exports.string())
+    });
     messageNoticeSchema = external_exports.object({
       code: external_exports.enum(["conversation-open", "conversation-remote", "conversation-failed"]),
       agentName: external_exports.string(),
@@ -4208,7 +4215,13 @@ var init_dist = __esm({
       activeTopicId: external_exports.string().optional(),
       activeTopicTitle: external_exports.string().optional(),
       /** Set when the agent is a saved conversation woken up by Consilium, not a connected process. */
-      conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).optional(),
+      conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).extend({
+        /** Chosen by the user for an agent created from Consilium. */
+        model: external_exports.string().optional(),
+        effort: external_exports.string().optional(),
+        /** Its tool creates it with the first message, and only then gives its real identifier. */
+        fresh: external_exports.boolean().optional()
+      }).optional(),
       lastSeenAt: external_exports.string()
     });
     taskInstructionSchema = external_exports.object({
