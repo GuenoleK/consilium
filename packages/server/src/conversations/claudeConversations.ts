@@ -1,14 +1,18 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { open, readdir, stat } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, join } from "node:path";
 import type { Conversation } from "@consilium/core";
 import { findCommand, runCommand, type Run } from "./command.js";
-import { conversationAnswerTimeoutMs, conversationListLimit, firstLine, modelName, type ConversationTool } from "./conversationTool.js";
+import { conversationAnswerTimeoutMs, conversationListLimit, firstLine, modelName, type ConversationChoices, type ConversationTool } from "./conversationTool.js";
 
 const sessionFile = /^([0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12})\.jsonl$/i;
 /** Conversations run to hundreds of megabytes: only their two ends are read. */
 const endBytes = 64 * 1024;
+const efforts = ["low", "medium", "high", "xhigh", "max"];
+/** Claude Code takes these names for the latest model of each family. */
+const models = ["fable", "opus", "sonnet", "haiku"].map((id) => ({ id, name: `${id[0].toUpperCase()}${id.slice(1)}`, efforts }));
 
 interface Entry {
   type?: string; cwd?: string; entrypoint?: string; customTitle?: string; aiTitle?: string;
@@ -93,7 +97,23 @@ export const createClaudeConversations = (configDirectory = process.env.CLAUDE_C
     return new Set(sessions.flatMap(({ sessionId }) => sessionId ? [sessionId] : []));
   };
 
+  const answerFrom = async (conversation: string[], { cwd, model, effort }: ConversationChoices, prompt: string, signal: AbortSignal) => {
+    if (!run) throw new Error("Claude Code was not found on this computer");
+    if (!existsSync(cwd)) throw new Error("The folder of this conversation no longer exists");
+    // Nobody is there to approve anything: only reading, inside the folder of the conversation.
+    const output = await run([
+      "-p", ...conversation, "--output-format", "json",
+      "--restricted", "--strict-mcp-config", "--permission-prompts", "none", "--tools", "Read,Grep,Glob",
+      ...(model && modelName.test(model) ? ["--model", model] : []),
+      ...(effort && modelName.test(effort) ? ["--effort", effort] : []),
+    ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs });
+    const answer = JSON.parse(output) as { is_error?: boolean; result?: string };
+    if (answer.is_error || !answer.result?.trim()) throw new Error(answer.result?.trim() || "Claude Code gave no answer");
+    return answer.result.trim();
+  };
+
   return {
+    models: async () => run && models,
     async list() {
       if (!run) return [];
       const [stored, openIds] = await Promise.all([listStored(), listOpenIds()]);
@@ -102,19 +122,13 @@ export const createClaudeConversations = (configDirectory = process.env.CLAUDE_C
     async isOpen(id) {
       return (await listOpenIds()).has(id);
     },
-    async ask({ id, cwd }, prompt, signal) {
-      if (!run) throw new Error("Claude Code was not found on this computer");
-      if (!existsSync(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const model = (await listStored()).find((conversation) => conversation.id === id)?.model;
-      // Nobody is there to approve anything: only reading, inside the folder of the conversation.
-      const output = await run([
-        "-p", "--resume", id, "--output-format", "json",
-        "--restricted", "--strict-mcp-config", "--permission-prompts", "none", "--tools", "Read,Grep,Glob",
-        ...(model && modelName.test(model) ? ["--model", model] : []),
-      ], { cwd, input: prompt, signal, timeoutMs: conversationAnswerTimeoutMs });
-      const answer = JSON.parse(output) as { is_error?: boolean; result?: string };
-      if (answer.is_error || !answer.result?.trim()) throw new Error(answer.result?.trim() || "Claude Code gave no answer");
-      return answer.result.trim();
+    async ask({ id, model, ...choices }, prompt, signal) {
+      const lastModel = model ?? (await listStored()).find((conversation) => conversation.id === id)?.model;
+      return answerFrom(["--resume", id], { ...choices, model: lastModel }, prompt, signal);
+    },
+    async start({ name, ...choices }, prompt, signal) {
+      const id = randomUUID();
+      return { id, answer: await answerFrom(["--session-id", id, "--name", name], choices, prompt, signal) };
     },
   };
 };

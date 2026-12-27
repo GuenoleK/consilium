@@ -4,9 +4,9 @@ import { homedir } from "node:os";
 import { basename, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
-import type { Conversation } from "@consilium/core";
-import { findCommand, startCommand } from "./command.js";
-import { conversationAnswerTimeoutMs, conversationId, conversationListLimit, firstLine, type ConversationTool } from "./conversationTool.js";
+import type { AgentModel, Conversation } from "@consilium/core";
+import { findCommand, runCommand, startCommand } from "./command.js";
+import { conversationAnswerTimeoutMs, conversationId, conversationListLimit, firstLine, type ConversationChoices, type ConversationTool } from "./conversationTool.js";
 import { readRows, textOf } from "./sqlite.js";
 
 /** Antigravity writes in the project without asking: only rules can forbid it. They win over everything else. */
@@ -17,6 +17,22 @@ interface RpcMessage {
   id?: number; method?: string; result?: unknown; error?: { message?: string };
   params?: { update?: { sessionUpdate?: string; kind?: string; status?: string; content?: { text?: string } }; options?: Array<{ optionId: string; kind?: string }> };
 }
+
+const modelsFreshnessMs = 60 * 60_000;
+
+/** Antigravity lists each model once per level: "gemini-x-low<tab>Gemini X (Low)". */
+const readModels = (output: string) => {
+  const models = new Map<string, AgentModel>();
+  for (const line of output.split("\n")) {
+    const [, id, effort, name] = /^([a-z][\w.-]*?)(?:-(low|medium|high|xhigh))?\t(.+?)\s*$/i.exec(line) ?? [];
+    if (!id) continue;
+    const model = models.get(id) ?? { id, name: effort ? name.replace(/ \([^)]*\)$/, "") : name, efforts: [] };
+    if (effort) model.efforts.push(effort);
+    models.set(id, model);
+  }
+  const order = ["low", "medium", "high", "xhigh"];
+  return [...models.values()].map((model) => ({ ...model, efforts: order.filter((effort) => model.efforts.includes(effort)) }));
+};
 
 const folderOf = (workspaces: string) => {
   try {
@@ -69,6 +85,8 @@ export const createAntigravityConversations = ({
     return conversations.filter((conversation) => conversation !== undefined);
   };
 
+  let knownModels: { at: number; models: AgentModel[] } | undefined;
+
   /** The place of the rules, as Antigravity wants it: relative to its own folder. */
   const writeReadOnlySettings = async () => {
     const path = relative(space, settingsDirectory);
@@ -78,7 +96,102 @@ export const createAntigravityConversations = ({
     return path;
   };
 
+  /** Goes on with a conversation, or creates one when there is no identifier. */
+  const answerFrom = async (id: string | undefined, { cwd, model, effort }: ConversationChoices, prompt: string, signal: AbortSignal) => {
+    if (!command) throw new Error("Antigravity was not found on this computer");
+    if (!existsSync(cwd)) throw new Error("The folder of this conversation no longer exists");
+    const settings = await writeReadOnlySettings();
+    signal.throwIfAborted();
+
+    return new Promise<{ id: string; answer: string }>((resolveAnswer, reject) => {
+      const { child, stop } = startCommand(command, [...commandArguments, "acp", "--cli_dir_name", settings], cwd);
+      const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
+      let requests = 0;
+      let answer = "";
+      let answering = false;
+      let journal = "";
+      let done = false;
+
+      const finish = (settle: () => void) => {
+        if (done) return;
+        done = true;
+        clearTimeout(timer);
+        signal.removeEventListener("abort", abort);
+        // Closing its input lets it put its files away; it is only stopped if it does not.
+        child.stdin.end();
+        const leaving = setTimeout(stop, 5_000);
+        const left = () => { clearTimeout(leaving); settle(); };
+        if (child.exitCode !== null || child.signalCode !== null || !child.pid) left();
+        else child.once("close", left);
+      };
+      const fail = (error: Error) => finish(() => reject(error));
+      const failNow = (error: Error) => { stop(); fail(error); };
+      const abort = () => failNow(new Error("Stopped"));
+      const timer = setTimeout(() => failNow(new Error("No answer in time")), conversationAnswerTimeoutMs);
+      signal.addEventListener("abort", abort, { once: true });
+
+      const send = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
+      const call = (method: string, params: object) => new Promise<unknown>((resolveCall, rejectCall) => {
+        pending.set(++requests, { resolve: resolveCall, reject: rejectCall });
+        send({ id: requests, method, params });
+      });
+
+      child.on("error", fail);
+      child.on("close", () => fail(new Error("Antigravity stopped before answering")));
+      child.stderr.setEncoding("utf8").on("data", (chunk) => { journal = (journal + chunk).slice(-50_000); });
+      createInterface({ input: child.stdout }).on("line", (line) => {
+        let message: RpcMessage;
+        try { message = JSON.parse(line) as RpcMessage; } catch { return; }
+        const { id: messageId, method, params, error } = message;
+        if (messageId !== undefined && method) {
+          const refusal = params?.options?.find(({ kind }) => kind === "reject_once");
+          send(method === "session/request_permission"
+            ? { id: messageId, result: { outcome: refusal ? { outcome: "selected", optionId: refusal.optionId } : { outcome: "cancelled" } } }
+            : { id: messageId, error: { code: -32601, message: "Not available" } });
+        } else if (messageId !== undefined) {
+          if (error) pending.get(messageId)?.reject(new Error(error.message || "Antigravity refused the request"));
+          else pending.get(messageId)?.resolve(message.result);
+          pending.delete(messageId);
+        } else if (answering) {
+          const update = params?.update;
+          if (update?.sessionUpdate === "agent_message_chunk") answer += update.content?.text ?? "";
+          // What it writes before using a tool is not its answer.
+          else if (update?.sessionUpdate === "tool_call") answer = "";
+          if (update?.status === "completed" && changingKinds.has(update.kind ?? "")) failNow(new Error("Antigravity did not stay limited to reading: it was stopped"));
+        }
+      });
+
+      void (async () => {
+        await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "consilium", version: "1" } });
+        const created = id ? undefined : await call("session/new", { cwd, mcpServers: [] }) as { sessionId?: string } | undefined;
+        if (id) await call("session/load", { sessionId: id, cwd, mcpServers: [] });
+        const sessionId = id ?? created?.sessionId;
+        if (!sessionId || !conversationId.test(sessionId)) throw new Error("Antigravity did not say which conversation it created");
+        // Without its rules, Antigravity goes on with its usual rights. Its journal may arrive just after its answer.
+        await new Promise((wait) => setTimeout(wait, 200));
+        if (/Failed to load CLI settings|creating log file directory/.test(journal)) throw new Error("Antigravity could not be limited to reading: it was not called");
+        // It forgets them each time the conversation is loaded.
+        if (model) await call("session/set_config_option", { sessionId, configId: "model", value: model });
+        if (effort) await call("session/set_config_option", { sessionId, configId: "thought_level", value: effort });
+        answering = true;
+        await call("session/prompt", { sessionId, prompt: [{ type: "text", text: prompt }] });
+        if (!answer.trim()) throw new Error("Antigravity gave no answer");
+        finish(() => resolveAnswer({ id: sessionId, answer: answer.trim() }));
+      })().catch(fail);
+    });
+  };
+
   return {
+    async models() {
+      if (!command) return undefined;
+      if (!knownModels || Date.now() - knownModels.at > modelsFreshnessMs) {
+        // Without the list, its default model remains.
+        const models = await runCommand(command, [...commandArguments, "models"], { timeoutMs: 15_000 }).then(readModels, () => []);
+        if (!models.length) return [];
+        knownModels = { at: Date.now(), models };
+      }
+      return knownModels.models;
+    },
     async list() {
       if (!command) return [];
       return (await readStored()).slice(0, conversationListLimit);
@@ -86,83 +199,10 @@ export const createAntigravityConversations = ({
     async isOpen(id) {
       return exists(id) && isHeld(space, id);
     },
-    async ask({ id, cwd }, prompt, signal) {
-      if (!command) throw new Error("Antigravity was not found on this computer");
-      if (!exists(id)) throw new Error("This conversation no longer exists");
-      if (!existsSync(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const settings = await writeReadOnlySettings();
-      signal.throwIfAborted();
-
-      return new Promise<string>((resolveAnswer, reject) => {
-        const { child, stop } = startCommand(command, [...commandArguments, "acp", "--cli_dir_name", settings], cwd);
-        const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
-        let requests = 0;
-        let answer = "";
-        let answering = false;
-        let journal = "";
-        let done = false;
-
-        const finish = (settle: () => void) => {
-          if (done) return;
-          done = true;
-          clearTimeout(timer);
-          signal.removeEventListener("abort", abort);
-          // Closing its input lets it put its files away; it is only stopped if it does not.
-          child.stdin.end();
-          const leaving = setTimeout(stop, 5_000);
-          const left = () => { clearTimeout(leaving); settle(); };
-          if (child.exitCode !== null || child.signalCode !== null || !child.pid) left();
-          else child.once("close", left);
-        };
-        const fail = (error: Error) => finish(() => reject(error));
-        const failNow = (error: Error) => { stop(); fail(error); };
-        const abort = () => failNow(new Error("Stopped"));
-        const timer = setTimeout(() => failNow(new Error("No answer in time")), conversationAnswerTimeoutMs);
-        signal.addEventListener("abort", abort, { once: true });
-
-        const send = (message: object) => child.stdin.write(`${JSON.stringify({ jsonrpc: "2.0", ...message })}\n`);
-        const call = (method: string, params: object) => new Promise<unknown>((resolveCall, rejectCall) => {
-          pending.set(++requests, { resolve: resolveCall, reject: rejectCall });
-          send({ id: requests, method, params });
-        });
-
-        child.on("error", fail);
-        child.on("close", () => fail(new Error("Antigravity stopped before answering")));
-        child.stderr.setEncoding("utf8").on("data", (chunk) => { journal = (journal + chunk).slice(-50_000); });
-        createInterface({ input: child.stdout }).on("line", (line) => {
-          let message: RpcMessage;
-          try { message = JSON.parse(line) as RpcMessage; } catch { return; }
-          const { id: messageId, method, params, error } = message;
-          if (messageId !== undefined && method) {
-            const refusal = params?.options?.find(({ kind }) => kind === "reject_once");
-            send(method === "session/request_permission"
-              ? { id: messageId, result: { outcome: refusal ? { outcome: "selected", optionId: refusal.optionId } : { outcome: "cancelled" } } }
-              : { id: messageId, error: { code: -32601, message: "Not available" } });
-          } else if (messageId !== undefined) {
-            if (error) pending.get(messageId)?.reject(new Error(error.message || "Antigravity refused the request"));
-            else pending.get(messageId)?.resolve(message.result);
-            pending.delete(messageId);
-          } else if (answering) {
-            const update = params?.update;
-            if (update?.sessionUpdate === "agent_message_chunk") answer += update.content?.text ?? "";
-            // What it writes before using a tool is not its answer.
-            else if (update?.sessionUpdate === "tool_call") answer = "";
-            if (update?.status === "completed" && changingKinds.has(update.kind ?? "")) failNow(new Error("Antigravity did not stay limited to reading: it was stopped"));
-          }
-        });
-
-        void (async () => {
-          await call("initialize", { protocolVersion: 1, clientCapabilities: { fs: { readTextFile: false, writeTextFile: false }, terminal: false }, clientInfo: { name: "consilium", version: "1" } });
-          await call("session/load", { sessionId: id, cwd, mcpServers: [] });
-          // Without its rules, Antigravity goes on with its usual rights. Its journal may arrive just after its answer.
-          await new Promise((wait) => setTimeout(wait, 200));
-          if (/Failed to load CLI settings|creating log file directory/.test(journal)) throw new Error("Antigravity could not be limited to reading: it was not called");
-          answering = true;
-          await call("session/prompt", { sessionId: id, prompt: [{ type: "text", text: prompt }] });
-          if (!answer.trim()) throw new Error("Antigravity gave no answer");
-          finish(() => resolveAnswer(answer.trim()));
-        })().catch(fail);
-      });
+    async ask({ id, ...choices }, prompt, signal) {
+      if (command && !exists(id)) throw new Error("This conversation no longer exists");
+      return (await answerFrom(id, choices, prompt, signal)).answer;
     },
+    start: ({ name: _name, ...choices }, prompt, signal) => answerFrom(undefined, choices, prompt, signal),
   };
 };

@@ -47,6 +47,40 @@ export const tableGeometry = (layout: StageLayout, seatCount: number, width: num
     }) };
 };
 
+export interface SeatLabel { left: number; width: number; above: boolean; lines: 1 | 2; }
+
+const LABEL_START = 28;
+const LABEL_LINE = 18;
+const LABEL_GAP = 5;
+const TOKEN_HALF = 24;
+
+/** Room for the name around the round table, from its seat: never on the table, outside the stage, nor on a neighbour. */
+export const seatLabel = ({ center, felt, seats, width }: StageGeometry, place: SeatPlace, wanted: number): SeatLabel => {
+  const above = place.outY < -.35;
+  const boxFor = (lines: 1 | 2) => {
+    const height = (lines + 1) * LABEL_LINE;
+    const top = place.y + (above ? -LABEL_START - height : LABEL_START);
+    const middle = place.x + place.outX * 12;
+    let left = Math.max(LABEL_GAP, middle - wanted / 2);
+    let right = Math.min(width - LABEL_GAP, middle + wanted / 2);
+    // The widest part of the table at the height of the name.
+    const nearest = Math.max(top, Math.min(center.y, top + height)) - center.y;
+    const edge = felt + RIM + LABEL_GAP;
+    if (Math.abs(nearest) < edge && Math.abs(place.outX) > .01) {
+      const half = Math.sqrt(edge ** 2 - nearest ** 2);
+      if (place.outX < 0) right = Math.min(right, center.x - half);
+      else left = Math.max(left, center.x + half);
+    }
+    return { left, right, top, bottom: top + height };
+  };
+  const tall = boxFor(2);
+  const crowded = seats.some((seat) => seat !== place
+    && seat.x + TOKEN_HALF > tall.left && seat.x - TOKEN_HALF < tall.right
+    && seat.y + TOKEN_HALF > tall.top && seat.y - TOKEN_HALF < tall.bottom);
+  const { left, right } = crowded ? boxFor(1) : tall;
+  return { left: left - place.x, width: right - left, above, lines: crowded ? 1 : 2 };
+};
+
 const smooth = (value: number) => value * value * (3 - 2 * value);
 const easeInOut = (value: number) => value < .5 ? 4 * value ** 3 : 1 - (-2 * value + 2) ** 3 / 2;
 

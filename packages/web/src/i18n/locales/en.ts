@@ -47,7 +47,6 @@ export const en = {
       fallbackTitle: "Setting up the table…",
       fallbackDescription: "Context shared between humans and agents",
       showTopics: "Show topics",
-      collapseTopics: "Collapse topics",
       showParticipants: "Show participants",
       collapseParticipants: "Collapse participants",
     },
@@ -105,6 +104,7 @@ export const en = {
   },
 
   topicList: {
+    collapse: "Collapse topics",
     thinking: "{name} is thinking here",
     unread: "New",
     settings: "Settings",
@@ -143,7 +143,7 @@ export const en = {
       empty: "Nobody at the table yet",
       unreachable: "Table out of reach",
     },
-    invite: { label: "Invite an agent to this table", empty: "All your agents are seated.", conversation: "Call a conversation…" },
+    invite: { label: "Invite an agent to this table", empty: "All your agents are seated.", newAgent: "New agent…", conversation: "Call a conversation…" },
     menu: { talk: "Talk to this agent", remove: "Remove from the table", disconnect: "Disconnect", delete: "Delete the agent" },
   },
 
@@ -228,6 +228,34 @@ export const en = {
     openHint: "It is open in {tool} right now. Close it there before writing to {mention}.",
     submit: "Call",
     error: { load: "Your conversations could not be read. Try again.", call: "This conversation could not join the table. Try again." },
+  },
+
+  newAgentDialog: {
+    title: "New agent",
+    intro: "It starts a conversation of its own and joins this table. It can read the files of its folder, but not change them.",
+    tool: "Tool",
+    noTool: "No tool was found on this computer. Install Claude Code, Codex or the agy command of Antigravity, sign in, then restart Consilium.",
+    loading: "Looking for your tools…",
+    folder: {
+      label: "Project folder",
+      browse: "Browse",
+      picking: "Choose the folder in the window that just opened on this computer.",
+      loading: "Looking for your folders…",
+      another: "Another folder…",
+      path: "Path of the folder",
+      placeholder: "Full path of the folder",
+    },
+    effort: { label: "Reasoning", default: "Default level", low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", ultra: "Ultra" },
+    model: { label: "Model", default: "Default model", defaultOnly: "{tool} answers with its default model." },
+    name: "Name at the table",
+    mention: "Write to it with {mention}. Its conversation starts with your first message, on your {tool} plan.",
+    submit: "Create",
+    error: {
+      load: "Your tools could not be read. Try again.",
+      picker: "The folder window could not open. Type the path instead.",
+      folder: "This folder does not exist on this computer. Check its full path.",
+      create: "This agent could not be created. Try again.",
+    },
   },
 
   messageComposer: {

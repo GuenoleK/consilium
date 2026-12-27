@@ -7,9 +7,10 @@ const contextCharacters = 8_000;
 const everyone = new Set(["all", "tous"]);
 
 /** Messages the conversation has not received yet, the most recent ones when there are too many. */
-const unreadMessages = (messages: Message[], agentId: string, lastReadId?: string) => {
+const unreadMessages = (messages: Message[], agentId: string, { lastReadId, fresh }: { lastReadId?: string; fresh?: boolean }) => {
   // Its last answer is no safe limit when the last message read is known: others may have been posted just before it.
-  const lastRead = messages.findLastIndex((message) => lastReadId ? message.id === lastReadId : message.authorId === agentId);
+  // A conversation about to be created has read nothing, even when an earlier agent had its name.
+  const lastRead = fresh ? -1 : messages.findLastIndex((message) => lastReadId ? message.id === lastReadId : message.authorId === agentId);
   const selected: Message[] = [];
   let characters = 0;
   for (const message of messages.slice(lastRead + 1).filter(({ authorKind, authorId }) => authorKind !== "system" && authorId !== agentId).slice(-contextMessages).reverse()) {
@@ -91,14 +92,18 @@ export class ConversationCaller {
     const tool = this.tools[conversation.tool];
     await this.store.setConversationActivity(agentId, topic);
     try {
-      if (await tool.isOpen(conversation.id)) {
+      if (!conversation.fresh && await tool.isOpen(conversation.id)) {
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }
-      const readKey = `${conversation.id}:${topicId}`;
-      const messages = unreadMessages(await this.store.listMessages(topicId), agentId, this.lastReadIds.get(readKey));
-      const answer = await tool.ask(conversation, buildPrompt(agent, topic, messages), signal);
-      if (messages.length) this.lastReadIds.set(readKey, messages.at(-1)!.id);
+      const { fresh, cwd, model, effort } = conversation;
+      const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
+      const prompt = buildPrompt(agent, topic, messages);
+      const { id, answer } = fresh
+        ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal)
+        : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
+      if (fresh) await this.store.setConversationCreated(agentId, conversation.id, id);
+      if (messages.length) this.lastReadIds.set(`${id}:${topicId}`, messages.at(-1)!.id);
       if (!signal.aborted) await this.post(topicId, agent, answer);
     } catch (error) {
       if (signal.aborted) return;

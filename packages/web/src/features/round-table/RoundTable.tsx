@@ -1,5 +1,5 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Conversation, Message } from "@consilium/core";
+import type { Conversation, Message, Topic } from "@consilium/core";
 import { api, HUMAN_MENTION } from "../../core/api";
 import { useTranslation } from "../../i18n";
 import { ConfirmDialog } from "../../shared/components/ConfirmDialog/ConfirmDialog";
@@ -13,6 +13,7 @@ import { EditTopicDialog } from "./components/EditTopicDialog/EditTopicDialog";
 import { MessageComposer } from "./components/MessageComposer/MessageComposer";
 import { MessageList } from "./components/MessageList/MessageList";
 import { ConversationDialog } from "./components/ConversationDialog/ConversationDialog";
+import { NewAgentDialog, type NewAgent } from "./components/NewAgentDialog/NewAgentDialog";
 import { NewTopicDialog } from "./components/NewTopicDialog/NewTopicDialog";
 import { SettingsDialog } from "./components/SettingsDialog/SettingsDialog";
 import { TableStage } from "./components/TableStage/TableStage";
@@ -71,6 +72,7 @@ export function RoundTable() {
   const isPhone = useMediaQuery("(max-width: 720px)");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
+  const [newAgentOpen, setNewAgentOpen] = useState(false);
   const [conversationDialogOpen, setConversationDialogOpen] = useState(false);
   const [editTopicOpen, setEditTopicOpen] = useState(false);
   const [confirmation, setConfirmation] = useState<ConfirmationRequest>();
@@ -243,12 +245,18 @@ export function RoundTable() {
     setTopics((current) => current.map((candidate) => candidate.id === topic.id ? topic : candidate));
   };
 
-  const callConversation = async (conversation: Conversation, agentId: string, name: string) => {
-    if (!activeId) return;
-    const topic = await api.callConversation(activeId, conversation, agentId, name);
+  const welcome = async (topic: Topic, agentId: string) => {
     setTopics((current) => current.map((candidate) => candidate.id === topic.id ? topic : candidate));
     await refreshAgents();
     setMentionRequest(agentId);
+  };
+
+  const callConversation = async (conversation: Conversation, agentId: string, name: string) => {
+    if (activeId) await welcome(await api.callConversation(activeId, conversation, agentId, name), agentId);
+  };
+
+  const createAgent = async (agent: NewAgent) => {
+    if (activeId) await welcome(await api.createAgent(activeId, agent), agent.agentId);
   };
 
   const removeParticipant = async (topicId: string, agentId: string) => {
@@ -372,7 +380,6 @@ export function RoundTable() {
 
   const clearJumpTarget = useCallback(() => setJumpToMessageId(undefined), []);
 
-  const leftToggleLabel = t(leftPanelCollapsed ? "roundTable.header.showTopics" : "roundTable.header.collapseTopics");
   const clearMentionRequest = useCallback(() => setMentionRequest(undefined), []);
   const railed = rightPanelCollapsed && !isPhone;
   const roundTableClassName = [
@@ -396,6 +403,7 @@ export function RoundTable() {
     unreachable={unreachable}
     onMention={setMentionRequest}
     onInvite={addParticipant}
+    onNewAgent={() => setNewAgentOpen(true)}
     onCallConversation={() => setConversationDialogOpen(true)}
     onRemove={(topicId, agentId) => void removeParticipant(topicId, agentId)}
     onDisconnect={disconnectAgent}
@@ -413,12 +421,13 @@ export function RoundTable() {
       onSelectSearchResult={selectSearchResult}
       onCreate={() => { closeMobilePanel(); setNewTopicOpen(true); }}
       onOpenSettings={() => { closeMobilePanel(); setSettingsOpen(true); }}
+      onCollapse={() => setLeftPanelCollapsed(true)}
       onMobileClose={closeMobilePanel}
     />
     <section className="round-table__conversation">
       <header className="round-table__header">
         <div className="round-table__topic">
-          <button className="round-table__panel-toggle round-table__panel-toggle--left" onClick={() => setLeftPanelCollapsed((collapsed) => !collapsed)} aria-label={leftToggleLabel} aria-expanded={!leftPanelCollapsed} title={leftToggleLabel}><Icon name={leftPanelCollapsed ? "left_panel_open" : "left_panel_close"} /></button>
+          {leftPanelCollapsed && <button className="round-table__panel-toggle" onClick={() => setLeftPanelCollapsed(false)} aria-label={t("roundTable.header.showTopics")} title={t("roundTable.header.showTopics")} autoFocus><Icon name="left_panel_open" /></button>}
           <button className="round-table__mobile-nav" onClick={() => setMobilePanel("topics")} aria-label={t("roundTable.header.showTopics")}><Icon name="menu" /></button>
           <div className="round-table__topic-copy"><h1>{activeTopic?.title || t("roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t("roundTable.header.fallbackDescription")}</p>}</div>
         </div>
@@ -487,6 +496,7 @@ export function RoundTable() {
       onMobileClose={closeMobilePanel}
     />
     {mobilePanel && <button className="round-table__mobile-backdrop" onClick={closeMobilePanel} aria-label={t("roundTable.backdrop.closePanel")} />}
+    {newAgentOpen && <NewAgentDialog agents={agents} onClose={() => setNewAgentOpen(false)} onCreate={createAgent} />}
     {conversationDialogOpen && <ConversationDialog agents={agents} onClose={() => setConversationDialogOpen(false)} onCall={callConversation} />}
     <NewTopicDialog open={newTopicOpen} onClose={() => setNewTopicOpen(false)} onCreate={createTopic} />
     <EditTopicDialog

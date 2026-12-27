@@ -6,7 +6,7 @@ import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
 import { ExchangeTrail } from "./ExchangeTrail";
 import { InviteMenu } from "./InviteMenu";
-import { tableGeometry, type SeatPlace, type StageLayout } from "./tableGeometry";
+import { seatLabel, tableGeometry, type SeatPlace, type StageLayout } from "./tableGeometry";
 import { agentMood, centerTask } from "./tableMoods";
 import { useRecentlyDone } from "./useRecentlyDone";
 import { useSeatedAgents, type SeatedAgent } from "./useSeatedAgents";
@@ -34,6 +34,7 @@ interface TableStageProps {
   unreachable: boolean;
   onMention: (agentId: string) => void;
   onInvite: (topicId: string, agentId: string) => Promise<void>;
+  onNewAgent: () => void;
   onCallConversation: () => void;
   onRemove: (topicId: string, agentId: string) => void;
   onDisconnect: (agentId: string) => void;
@@ -41,7 +42,7 @@ interface TableStageProps {
 }
 
 /** The round table: who is seated, what each one is doing, and what they pass to each other. */
-export function TableStage({ layout, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onCallConversation, onRemove, onDisconnect, onDelete }: TableStageProps) {
+export function TableStage({ layout, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onNewAgent, onCallConversation, onRemove, onDisconnect, onDelete }: TableStageProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
   const [arcWidth, setArcWidth] = useState(360);
@@ -106,6 +107,12 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
     "--out-y": place.outY,
   }) as CSSProperties;
 
+  const labelStyle = (place: SeatPlace) => {
+    if (layout !== "round") return undefined;
+    const { left, width: labelWidth, lines } = seatLabel(geometry, place, compact ? 72 : 110);
+    return { left, width: labelWidth, "--label-lines": lines } as CSSProperties;
+  };
+
   const toggleMenu = (id: string) => setOpenMenu((current) => current === id ? undefined : id);
   const act = (action: () => void) => () => { setOpenMenu(undefined); action(); };
 
@@ -117,11 +124,11 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
     const lean = layout !== "rail" && citedIds.includes(agent.id);
     return <div key={agent.id} className={`table-stage__seat table-stage__seat--${phase}${lean ? " table-stage__seat--cited" : ""}${place.outY < -.35 ? " table-stage__seat--top" : ""}`} style={seatStyle(place)}>
       <div className="table-stage__person">
-        <button type="button" className="table-stage__token" onClick={() => toggleMenu(agent.id)} disabled={phase === "leaving"} aria-haspopup="menu" aria-expanded={openMenu === agent.id} aria-label={t("tableStage.seat", { name: agent.name, status })} title={layout === "round" && !compact ? undefined : t("tableStage.seat", { name: agent.name, status })}>
+        <button type="button" className="table-stage__token" onClick={() => toggleMenu(agent.id)} disabled={phase === "leaving"} aria-haspopup="menu" aria-expanded={openMenu === agent.id} aria-label={t("tableStage.seat", { name: agent.name, status })} title={t("tableStage.seat", { name: agent.name, status })}>
           <AgentToken id={agent.id} name={agent.name} mood={mood} />
         </button>
         {speaking === agent.id.toLowerCase() && <SpeechBubble />}
-        <span className="table-stage__label" aria-hidden="true"><strong>{agent.name}</strong><small>{status}</small></span>
+        <span className="table-stage__label" style={labelStyle(place)} aria-hidden="true"><strong>{agent.name}</strong><small>{status}</small></span>
       </div>
     </div>;
   };
@@ -177,7 +184,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
             ? <button type="button" role="menuitem" onClick={act(() => onDelete(menuAgent.id))}><Icon name="delete" />{t("tableStage.menu.delete")}</button>
             : <button type="button" role="menuitem" onClick={act(() => onDisconnect(menuAgent.id))}><Icon name="link_off" />{t("tableStage.menu.disconnect")}</button>}
         </>
-        : <InviteMenu guests={guests} onInvite={(agentId) => onInvite(topicId, agentId)} onCallConversation={act(onCallConversation)} onClose={() => setOpenMenu(undefined)} />}
+        : <InviteMenu guests={guests} onInvite={(agentId) => onInvite(topicId, agentId)} onNewAgent={act(onNewAgent)} onCallConversation={act(onCallConversation)} onClose={() => setOpenMenu(undefined)} />}
     </div>}
   </div>;
 }

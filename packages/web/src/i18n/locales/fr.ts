@@ -45,7 +45,6 @@ export const fr: Translations = {
       fallbackTitle: "La table se prépare…",
       fallbackDescription: "Contexte partagé entre humains et agents",
       showTopics: "Afficher les sujets",
-      collapseTopics: "Rétracter les sujets",
       showParticipants: "Afficher les participants",
       collapseParticipants: "Rétracter les participants",
     },
@@ -103,6 +102,7 @@ export const fr: Translations = {
   },
 
   topicList: {
+    collapse: "Rétracter les sujets",
     thinking: "{name} réfléchit ici",
     unread: "Nouveau",
     settings: "Paramètres",
@@ -141,7 +141,7 @@ export const fr: Translations = {
       empty: "Personne à table pour l’instant",
       unreachable: "Table injoignable",
     },
-    invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis.", conversation: "Appeler une conversation…" },
+    invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis.", newAgent: "Nouvel agent…", conversation: "Appeler une conversation…" },
     menu: { talk: "Lui parler", remove: "Retirer de la table", disconnect: "Déconnecter", delete: "Supprimer l’agent" },
   },
 
@@ -226,6 +226,34 @@ export const fr: Translations = {
     openHint: "Elle est ouverte dans {tool} en ce moment. Fermez-la là-bas avant d’écrire à {mention}.",
     submit: "Appeler",
     error: { load: "Impossible de lire vos conversations. Réessayez.", call: "Cette conversation n’a pas pu rejoindre la table. Réessayez." },
+  },
+
+  newAgentDialog: {
+    title: "Nouvel agent",
+    intro: "Il démarre sa propre conversation et rejoint cette table. Il peut lire les fichiers de son dossier, mais pas les modifier.",
+    tool: "Outil",
+    noTool: "Aucun outil trouvé sur cet ordinateur. Installez Claude Code, Codex ou la commande agy d’Antigravity, connectez-vous, puis relancez Consilium.",
+    loading: "Recherche de vos outils…",
+    folder: {
+      label: "Dossier du projet",
+      browse: "Parcourir",
+      picking: "Choisissez le dossier dans la fenêtre qui vient de s’ouvrir sur cet ordinateur.",
+      loading: "Recherche de vos dossiers…",
+      another: "Autre dossier…",
+      path: "Chemin du dossier",
+      placeholder: "Chemin complet du dossier",
+    },
+    effort: { label: "Réflexion", default: "Niveau par défaut", low: "Faible", medium: "Moyenne", high: "Élevée", xhigh: "Très élevée", max: "Maximale", ultra: "Ultra" },
+    model: { label: "Modèle", default: "Modèle par défaut", defaultOnly: "{tool} répond avec son modèle par défaut." },
+    name: "Nom à la table",
+    mention: "Écrivez-lui avec {mention}. Sa conversation commence avec votre premier message, sur votre forfait {tool}.",
+    submit: "Créer",
+    error: {
+      load: "Impossible de lire vos outils. Réessayez.",
+      picker: "La fenêtre de choix n’a pas pu s’ouvrir. Saisissez plutôt le chemin.",
+      folder: "Ce dossier n’existe pas sur cet ordinateur. Vérifiez son chemin complet.",
+      create: "Cet agent n’a pas pu être créé. Réessayez.",
+    },
   },
 
   messageComposer: {

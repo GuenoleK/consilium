@@ -29,7 +29,7 @@
   &__label {
     position: absolute; top: 28px; left: calc(var(--out-x) * 12px - 55px); width: 110px; line-height: 1.25; text-align: center; pointer-events: none; animation: table-stage-label .3s ease-out .3s both;
     strong, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-    strong { font-size: 14px; }
+    strong { display: -webkit-box; font-size: 14px; white-space: normal; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: var(--label-lines, 1); }
     small { color: var(--cs-color-text-muted); font-size: 13px; }
   }
   &__seat--top &__label { top: auto; bottom: 28px; }
