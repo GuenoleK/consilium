@@ -210,6 +210,16 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     return [{ tool: tool as AgentTool["tool"], models: found, efforts: (levels[0] ?? []).filter((effort) => levels.every((other) => other.includes(effort))) }];
   }))).flat();
   app.get("/api/conversations/tools", async (context) => context.json(await listAgentTools()));
+  app.patch("/api/conversations/agents/:agentId", async (context) => {
+    const agentId = agentIdSchema.parse(context.req.param("agentId"));
+    const { effort } = z.object({ effort: z.string().nullable() }).parse(await context.req.json());
+    const conversation = (await store.getAgent(agentId))?.conversation;
+    const found = conversation && (await listAgentTools()).find(({ tool }) => tool === conversation.tool);
+    // The model of a saved conversation is the choice of its tool.
+    const efforts = (found?.models.find(({ id }) => id === conversation?.model) ?? found)?.efforts;
+    if (effort && !efforts?.includes(effort)) return context.json({ error: "Reasoning level not found" }, 404);
+    return context.json(await store.setConversationEffort(agentId, effort ?? undefined));
+  });
   app.post("/api/conversations/folder", async (context) => context.json({ path: await (options.pickFolder ?? pickFolder)(context.req.raw.signal) }));
   // The conversation itself is created by its tool, with the first message of the user.
   app.post("/api/conversations/new", async (context) => {

@@ -56,6 +56,9 @@ export const api = {
     method: "POST", body: JSON.stringify({ topicId, tool, conversationId: id, agentId, name }),
   }),
   agentTools: () => request<AgentTool[]>("/conversations/tools"),
+  setAgentEffort: (agentId: string, effort: string | null) => request<Agent>(`/conversations/agents/${encodeURIComponent(agentId)}`, {
+    method: "PATCH", body: JSON.stringify({ effort }),
+  }),
   pickFolder: () => request<{ path: string }>("/conversations/folder", { method: "POST" }),
   createAgent: (topicId: string, agent: { tool: AgentTool["tool"]; cwd: string; model?: string; effort?: string; agentId: string; name: string }) => request<Topic>("/conversations/new", {
     method: "POST", body: JSON.stringify({ topicId, ...agent }),

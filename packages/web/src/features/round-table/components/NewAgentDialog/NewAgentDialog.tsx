@@ -6,6 +6,7 @@ import { Icon } from "../../../../shared/components/Icon/Icon";
 import { Select } from "../../../../shared/components/Select/Select";
 import { mentionId } from "../ConversationDialog/conversationName";
 import { conversationToolNames } from "../ConversationDialog/conversationTools";
+import { effortName, effortsOf } from "./efforts";
 import { knownFolders } from "./knownFolders";
 import "./NewAgentDialog.scss";
 
@@ -20,7 +21,6 @@ interface NewAgentDialogProps {
 const OTHER_FOLDER = "";
 const DEFAULT_MODEL = "";
 const DEFAULT_EFFORT = "";
-const effortNames = ["low", "medium", "high", "xhigh", "max", "ultra"] as const;
 /** The most recent ones: any other can be typed. */
 const FOLDER_LIMIT = 15;
 
@@ -59,7 +59,7 @@ export function NewAgentDialog({ agents, onClose, onCreate }: NewAgentDialogProp
   }, []); // eslint-disable-line react-hooks/exhaustive-deps
 
   const tool = tools?.find((candidate) => candidate.tool === toolId);
-  const efforts = (tool?.models.find(({ id }) => id === model) ?? tool)?.efforts ?? [];
+  const efforts = effortsOf(tool, model);
   const name = customName ?? (tool ? conversationToolNames[tool.tool] : "");
   const id = mentionId(name, agents, tool?.tool);
   // Windows copies a path between quotes.
@@ -74,8 +74,7 @@ export function NewAgentDialog({ agents, onClose, onCreate }: NewAgentDialogProp
 
   const chooseModel = (id: string) => {
     setModel(id);
-    const offered = (tool?.models.find((candidate) => candidate.id === id) ?? tool)?.efforts;
-    if (!offered?.includes(effort)) setEffort(DEFAULT_EFFORT);
+    if (!effortsOf(tool, id).includes(effort)) setEffort(DEFAULT_EFFORT);
   };
 
   /** The window of the system, opened by Consilium: a browser never tells the path of a folder. */
@@ -167,13 +166,10 @@ export function NewAgentDialog({ agents, onClose, onCreate }: NewAgentDialogProp
         </div>
 
         {efforts.length > 0 && <div className="new-agent-dialog__field">
-          <span id="new-agent-dialog-effort">{t("newAgentDialog.effort.label")}</span>
+          <span id="new-agent-dialog-effort">{t("reasoning.label")}</span>
           <Select
             value={effort}
-            options={[{ value: DEFAULT_EFFORT, label: t("newAgentDialog.effort.default") }, ...efforts.map((id) => {
-              const known = effortNames.find((name) => name === id);
-              return { value: id, label: known ? t(`newAgentDialog.effort.${known}`) : id };
-            })]}
+            options={[DEFAULT_EFFORT, ...efforts].map((id) => ({ value: id, label: effortName(id, t) }))}
             onChange={setEffort}
             disabled={creating}
             labelledBy="new-agent-dialog-effort"
