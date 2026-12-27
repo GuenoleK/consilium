@@ -26,8 +26,9 @@ const reservedAgentIds = new Set(["human", "system", "vous", "tous", "all"]);
 // easily go 20-40s without touching this server at all; a short TTL here reads that normal work
 // gap as "inactive" even though the agent is actively engaged with the task. Generous enough to
 // tolerate realistic work stretches, still short enough to catch a genuine disconnect promptly.
+// A saved conversation has no process to report its presence: it can be called until it is disconnected.
 const hasFreshPresence = (agent: Agent) => activeAgentStatuses.has(agent.status)
-  && Date.now() - new Date(agent.lastSeenAt).getTime() <= agentPresenceStaleAfterMs;
+  && (Boolean(agent.conversation) || Date.now() - new Date(agent.lastSeenAt).getTime() <= agentPresenceStaleAfterMs);
 
 const normalizeTopicMentionKey = (title: string) => title
   .normalize("NFKD")
@@ -171,6 +172,13 @@ export class ConsiliumStore {
             || (agent.id === "claude" && agent.name === "Claude" && agent.model === "Anthropic"))
         ));
         if (this.snapshot.agents.length !== agentCountBeforeMigration) snapshotChanged = true;
+        // The site stopped while it was waiting for the answer of a conversation.
+        for (const agent of this.snapshot.agents) {
+          if (agent.conversation && agent.status === "working") {
+            Object.assign(agent, { status: "listening", activeTopicId: undefined, activeTopicTitle: undefined });
+            snapshotChanged = true;
+          }
+        }
         this.rebuildMessageIndex();
         if (snapshotChanged) await this.persist();
         this.loaded = true;
@@ -432,7 +440,7 @@ export class ConsiliumStore {
     else this.messagesByTopic.set(message.topicId, [message]);
     topic.updatedAt = message.createdAt;
     topic.messageCount += 1;
-    topic.participantIds = [...new Set([...topic.participantIds, input.authorId])];
+    if (input.authorKind !== "system") topic.participantIds = [...new Set([...topic.participantIds, input.authorId])];
     await this.persist();
     this.emit("messages", topic.id);
     this.emit("topics", topic.id);
@@ -500,13 +508,9 @@ export class ConsiliumStore {
 
   async listAgents() {
     await this.ensureLoaded();
-    const currentTime = Date.now();
-    return this.snapshot.agents.map((agent) => {
-      const isStale = currentTime - new Date(agent.lastSeenAt).getTime() > agentPresenceStaleAfterMs;
-      return isStale && activeAgentStatuses.has(agent.status)
-        ? { ...agent, status: "away" as const, activeTopicId: undefined, activeTopicTitle: undefined }
-        : agent;
-    });
+    return this.snapshot.agents.map((agent) => activeAgentStatuses.has(agent.status) && !hasFreshPresence(agent)
+      ? { ...agent, status: "away" as const, activeTopicId: undefined, activeTopicTitle: undefined }
+      : agent);
   }
 
   async getAgent(id: string) {
@@ -555,6 +559,8 @@ export class ConsiliumStore {
         activeTopicId: agent.activeTopicId,
         activeTopicTitle: agent.activeTopicTitle,
         lastSeenAt: agent.lastSeenAt,
+        // A connected process answers from now on.
+        conversation: undefined,
         ...(agent.model ? { model: agent.model } : {}),
       });
       if (durableChanged) {
@@ -570,6 +576,31 @@ export class ConsiliumStore {
     await this.persist();
     this.emit("agents");
     return agent;
+  }
+
+  /** Give a saved conversation a seat in a topic, under a name that no other agent uses. */
+  async seatConversation(topicId: string, id: string, name: string, conversation: NonNullable<Agent["conversation"]>) {
+    await this.ensureLoaded();
+    if (!this.snapshot.topics.some((topic) => topic.id === topicId)) throw new Error("Topic not found");
+    if (reservedAgentIds.has(id)) throw new Error("This name cannot be used");
+    const seated = this.snapshot.agents.find((agent) => agent.conversation?.id === conversation.id);
+    const found = this.snapshot.agents.find((agent) => agent.id === id);
+    if (found && found !== seated) throw new Error("This name is already used");
+    if (seated && !found) throw new Error("This conversation is already an agent");
+    if (found) Object.assign(found, { name, conversation, ...(found.status === "offline" ? { status: "listening" } : {}), lastSeenAt: now() });
+    else this.snapshot.agents.push({ id, name, status: "listening", conversation, lastSeenAt: now() });
+    await this.persist();
+    this.emit("agents");
+    return this.addParticipant(topicId, id);
+  }
+
+  /** The topic whose answer a conversation is preparing, or nothing when it is at rest. A disconnected one stays so at the end. */
+  async setConversationActivity(id: string, topic?: Topic) {
+    const agent = await this.getAgent(id);
+    if (!agent?.conversation || (!topic && agent.status === "offline")) return;
+    Object.assign(agent, { status: topic ? "working" : "listening", activeTopicId: topic?.id, activeTopicTitle: topic?.title, lastSeenAt: now() });
+    await this.persist();
+    this.emit("agents");
   }
 
   async disconnectAgent(id: string, sessionId?: string) {

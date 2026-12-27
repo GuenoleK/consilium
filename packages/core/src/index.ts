@@ -54,6 +54,17 @@ export const messageReferenceSchema = z.object({
   body: z.string(),
 });
 
+/** The agent tools whose saved conversations can be called. */
+export const conversationToolSchema = z.enum(["claude", "codex", "antigravity"]);
+
+/** Something Consilium itself says in a topic; the interface shows it in the language of the user. */
+export const messageNoticeSchema = z.object({
+  code: z.enum(["conversation-open", "conversation-remote", "conversation-failed"]),
+  agentName: z.string(),
+  tool: conversationToolSchema.optional(),
+  detail: z.string().optional(),
+});
+
 export const messageSchema = z.object({
   id: z.string(),
   topicId: z.string(),
@@ -65,7 +76,19 @@ export const messageSchema = z.object({
   topicMentions: z.array(topicReferenceSchema),
   attachments: z.array(attachmentSchema),
   replyTo: messageReferenceSchema.optional(),
+  notice: messageNoticeSchema.optional(),
   createdAt: z.string(),
+});
+
+/** A saved conversation of an agent tool, which Consilium can wake up. */
+export const conversationSchema = z.object({
+  tool: conversationToolSchema,
+  id: z.string().uuid(),
+  title: z.string(),
+  cwd: z.string(),
+  updatedAt: z.string(),
+  /** Another program is using it. */
+  open: z.boolean(),
 });
 
 export const agentSchema = z.object({
@@ -76,6 +99,8 @@ export const agentSchema = z.object({
   status: agentStatusSchema,
   activeTopicId: z.string().optional(),
   activeTopicTitle: z.string().optional(),
+  /** Set when the agent is a saved conversation woken up by Consilium, not a connected process. */
+  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).optional(),
   lastSeenAt: z.string(),
 });
 
@@ -140,6 +165,9 @@ export const taskSchema = z.object({
 
 export type Topic = z.infer<typeof topicSchema>;
 export type Message = z.infer<typeof messageSchema>;
+export type MessageNotice = z.infer<typeof messageNoticeSchema>;
+export type Conversation = z.infer<typeof conversationSchema>;
+export type ConversationToolId = z.infer<typeof conversationToolSchema>;
 export type TopicReference = z.infer<typeof topicReferenceSchema>;
 export type Agent = z.infer<typeof agentSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;

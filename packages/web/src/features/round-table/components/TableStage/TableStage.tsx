@@ -34,13 +34,14 @@ interface TableStageProps {
   unreachable: boolean;
   onMention: (agentId: string) => void;
   onInvite: (topicId: string, agentId: string) => Promise<void>;
+  onCallConversation: () => void;
   onRemove: (topicId: string, agentId: string) => void;
   onDisconnect: (agentId: string) => void;
   onDelete: (agentId: string) => void;
 }
 
 /** The round table: who is seated, what each one is doing, and what they pass to each other. */
-export function TableStage({ layout, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onRemove, onDisconnect, onDelete }: TableStageProps) {
+export function TableStage({ layout, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onCallConversation, onRemove, onDisconnect, onDelete }: TableStageProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
   const [arcWidth, setArcWidth] = useState(360);
@@ -176,7 +177,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
             ? <button type="button" role="menuitem" onClick={act(() => onDelete(menuAgent.id))}><Icon name="delete" />{t("tableStage.menu.delete")}</button>
             : <button type="button" role="menuitem" onClick={act(() => onDisconnect(menuAgent.id))}><Icon name="link_off" />{t("tableStage.menu.disconnect")}</button>}
         </>
-        : <InviteMenu guests={guests} onInvite={(agentId) => onInvite(topicId, agentId)} onClose={() => setOpenMenu(undefined)} />}
+        : <InviteMenu guests={guests} onInvite={(agentId) => onInvite(topicId, agentId)} onCallConversation={act(onCallConversation)} onClose={() => setOpenMenu(undefined)} />}
     </div>}
   </div>;
 }

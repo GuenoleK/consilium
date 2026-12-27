@@ -1,4 +1,4 @@
-import type { Agent, Attachment, AuthorizationRequest, ConsiliumTask, Message, MessageSearchResult, Topic } from "@consilium/core";
+import type { Agent, Attachment, AuthorizationRequest, ConsiliumTask, Conversation, Message, MessageSearchResult, Topic } from "@consilium/core";
 
 export interface MessagePage {
   messages: Message[];
@@ -51,6 +51,10 @@ export const api = {
     return request<MessageSearchResult[]>(`/search?${query}`);
   },
   agents: () => request<Agent[]>("/agents"),
+  conversations: () => request<Conversation[]>("/conversations"),
+  callConversation: (topicId: string, { tool, id }: Conversation, agentId: string, name: string) => request<Topic>("/conversations", {
+    method: "POST", body: JSON.stringify({ topicId, tool, conversationId: id, agentId, name }),
+  }),
   createTopic: (title: string, description = "") => request<Topic>("/topics", { method: "POST", body: JSON.stringify({ title, description }) }),
   updateTopic: (topicId: string, input: { title?: string; description?: string }) => request<Topic>(`/topics/${topicId}`, {
     method: "PATCH", body: JSON.stringify(input),

@@ -60,6 +60,7 @@ const sameAgents = (current: Agent[], next: Agent[]) =>
       && candidate.name === agent.name
       && candidate.model === agent.model
       && candidate.status === agent.status
+      && candidate.conversation?.id === agent.conversation?.id
       && candidate.activeTopicId === agent.activeTopicId
       && candidate.activeTopicTitle === agent.activeTopicTitle;
   });
