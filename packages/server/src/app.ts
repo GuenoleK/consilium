@@ -7,6 +7,7 @@ import { streamSSE } from "hono/streaming";
 import { z } from "zod";
 import {
   agentIdSchema,
+  CONSILIUM_VERSION,
   MAX_ATTACHMENT_BYTES,
   MAX_MESSAGE_BODY_LENGTH,
   MAX_TOPIC_DESCRIPTION_LENGTH,
@@ -85,7 +86,7 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
   });
 
   app.use("/api/*", cors({ origin: allowedOrigins }));
-  app.get("/api/health", (context) => context.json({ ok: true, pid: process.pid }));
+  app.get("/api/health", (context) => context.json({ ok: true, pid: process.pid, version: CONSILIUM_VERSION }));
 
   app.get("/api/events", (context) => {
     context.header("Cache-Control", "no-cache");

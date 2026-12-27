@@ -254,7 +254,7 @@ if (isMainModule) {
     || (existsSync(passwordFile) ? readFileSync(passwordFile, "utf8").trim() : "");
   const port = Number(process.env.CONSILIUM_REMOTE_PORT || 8484);
   const apiPort = Number(process.env.CONSILIUM_PORT || 4337);
-  const webPort = Number(process.env.CONSILIUM_WEB_PORT || 5173);
+  const webPort = Number(process.env.CONSILIUM_WEB_PORT || apiPort);
 
   const app = createRemoteGatewayApp({ username, password, apiPort, webPort });
   serve({ fetch: app.fetch, hostname: "127.0.0.1", port });
