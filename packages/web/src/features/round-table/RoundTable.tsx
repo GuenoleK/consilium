@@ -4,6 +4,7 @@ import { api, HUMAN_MENTION } from "../../core/api";
 import { useTranslation } from "../../i18n";
 import { ConfirmDialog } from "../../shared/components/ConfirmDialog/ConfirmDialog";
 import { Icon } from "../../shared/components/Icon/Icon";
+import { useMediaQuery } from "../../shared/hooks/useMediaQuery";
 import { useSystemNotifications, type AttentionEvent } from "../notifications/useSystemNotifications";
 import { AgentPanel } from "./components/AgentPanel/AgentPanel";
 import { AuthorizationBubble } from "./components/AuthorizationBubble/AuthorizationBubble";
@@ -13,6 +14,7 @@ import { MessageComposer } from "./components/MessageComposer/MessageComposer";
 import { MessageList } from "./components/MessageList/MessageList";
 import { NewTopicDialog } from "./components/NewTopicDialog/NewTopicDialog";
 import { SettingsDialog } from "./components/SettingsDialog/SettingsDialog";
+import { TableStage } from "./components/TableStage/TableStage";
 import { TopicList } from "./components/TopicList/TopicList";
 import { mergeMessages, useRoundTableData } from "./hooks/useRoundTableData";
 import "./RoundTable.scss";
@@ -62,7 +64,10 @@ export function RoundTable() {
   const [actionError, setActionError] = useState(false);
   const [mobilePanel, setMobilePanel] = useState<"topics" | "agents">();
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
-  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(false);
+  const [rightPanelCollapsed, setRightPanelCollapsed] = useState(() => window.matchMedia("(max-width: 1180px)").matches);
+  const [citedIds, setCitedIds] = useState<string[]>([]);
+  const [mentionRequest, setMentionRequest] = useState<string>();
+  const isPhone = useMediaQuery("(max-width: 720px)");
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
   const [editTopicOpen, setEditTopicOpen] = useState(false);
@@ -84,6 +89,7 @@ export function RoundTable() {
 
   useEffect(() => {
     setReplyTo(undefined);
+    setMentionRequest(undefined);
   }, [activeId]);
 
   const activeTopicAgents = useMemo(() => {
@@ -265,12 +271,14 @@ export function RoundTable() {
   };
 
   const resolveApproval = async (taskId: string, approvalId: string, decision: "approved" | "rejected", note?: string) => {
-    if (!activeId) return;
+    if (!activeId) return false;
     try {
       await api.resolveApproval(taskId, approvalId, decision, note);
       await refreshTasks(activeId);
+      return true;
     } catch {
       showActionError();
+      return false;
     }
   };
 
@@ -329,12 +337,14 @@ export function RoundTable() {
   };
 
   const resolveAuthorization = async (authorizationId: string, decision: "approved" | "rejected") => {
-    if (!activeId) return;
+    if (!activeId) return false;
     try {
       await api.resolveAuthorization(authorizationId, decision);
       await refreshAuthorizations(activeId);
+      return true;
     } catch {
       showActionError();
+      return false;
     }
   };
 
@@ -353,7 +363,8 @@ export function RoundTable() {
   const clearJumpTarget = useCallback(() => setJumpToMessageId(undefined), []);
 
   const leftToggleLabel = t(leftPanelCollapsed ? "roundTable.header.showTopics" : "roundTable.header.collapseTopics");
-  const rightToggleLabel = t(rightPanelCollapsed ? "roundTable.header.showParticipants" : "roundTable.header.collapseParticipants");
+  const clearMentionRequest = useCallback(() => setMentionRequest(undefined), []);
+  const railed = rightPanelCollapsed && !isPhone;
   const roundTableClassName = [
     "round-table",
     mobilePanel ? `round-table--${mobilePanel}-open` : "",
@@ -361,35 +372,57 @@ export function RoundTable() {
     rightPanelCollapsed ? "round-table--right-collapsed" : "",
   ].filter(Boolean).join(" ");
 
+  const table = <TableStage
+    key={activeId}
+    layout={isPhone ? "arc" : railed ? "rail" : "round"}
+    topicId={activeId}
+    agents={activeTopicAgents}
+    allAgents={agents}
+    messages={messages}
+    tasks={tasks}
+    authorizations={authorizations}
+    citedIds={citedIds}
+    ready={initialTopicLoaded}
+    unreachable={unreachable}
+    onMention={setMentionRequest}
+    onInvite={addParticipant}
+    onRemove={(topicId, agentId) => void removeParticipant(topicId, agentId)}
+    onDisconnect={disconnectAgent}
+    onDelete={deleteAgent}
+  />;
+  const decisions = <AuthorizationBubble key={activeId} requests={authorizations} tasks={tasks} onResolve={resolveAuthorization} onResolveApproval={resolveApproval} />;
+
   return <section className={roundTableClassName}>
     <TopicList
       topics={topics}
+      agents={agents}
       activeId={activeId}
       unreadTopicIds={unreadTopicIds}
       onSelect={openTopic}
       onSelectSearchResult={selectSearchResult}
       onCreate={() => { closeMobilePanel(); setNewTopicOpen(true); }}
+      onOpenSettings={() => { closeMobilePanel(); setSettingsOpen(true); }}
       onMobileClose={closeMobilePanel}
     />
     <section className="round-table__conversation">
       <header className="round-table__header">
         <div className="round-table__topic">
-          <button className="round-table__panel-toggle round-table__panel-toggle--left" onClick={() => setLeftPanelCollapsed((collapsed) => !collapsed)} aria-label={leftToggleLabel} aria-expanded={!leftPanelCollapsed} title={leftToggleLabel}><Icon name={leftPanelCollapsed ? "chevron_right" : "chevron_left"} /></button>
+          <button className="round-table__panel-toggle round-table__panel-toggle--left" onClick={() => setLeftPanelCollapsed((collapsed) => !collapsed)} aria-label={leftToggleLabel} aria-expanded={!leftPanelCollapsed} title={leftToggleLabel}><Icon name={leftPanelCollapsed ? "left_panel_open" : "left_panel_close"} /></button>
           <button className="round-table__mobile-nav" onClick={() => setMobilePanel("topics")} aria-label={t("roundTable.header.showTopics")}><Icon name="menu" /></button>
-          <span className="round-table__topic-icon"><Icon name="forum" filled /></span>
-          <div className="round-table__topic-copy"><h1>{activeTopic?.title || t("roundTable.header.fallbackTitle")}</h1><p>{activeTopic?.description || t("roundTable.header.fallbackDescription")}</p></div>
+          <div className="round-table__topic-copy"><h1>{activeTopic?.title || t("roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t("roundTable.header.fallbackDescription")}</p>}</div>
         </div>
         <div className="round-table__actions">
-          <button className="round-table__panel-toggle round-table__panel-toggle--right" onClick={() => setRightPanelCollapsed((collapsed) => !collapsed)} aria-label={rightToggleLabel} aria-expanded={!rightPanelCollapsed} title={rightToggleLabel}><Icon name={rightPanelCollapsed ? "chevron_left" : "chevron_right"} /></button>
-          <button className="round-table__settings" onClick={() => setSettingsOpen(true)} aria-label={t("roundTable.header.openSettings")} title={t("roundTable.header.settings")}><Icon name="settings" /></button>
           <ConversationActions disabled={!activeId} onEdit={() => setEditTopicOpen(true)} onReset={() => void resetTopic()} onDelete={() => void deleteTopic()} />
         </div>
-        <button className="round-table__mobile-participants" onClick={() => setMobilePanel("agents")} aria-label={t("roundTable.header.showParticipants")}><Icon name="group" /></button>
+        <button className="round-table__mobile-participants" type="button" onClick={() => setMobilePanel("agents")} aria-label={t("roundTable.header.showParticipants")}><Icon name="checklist" /></button>
       </header>
+      {isPhone && table}
       {actionError && <div className="round-table__toast" role="alert"><Icon name="error" /><span>{t("roundTable.error.actionFailed")}</span><button type="button" onClick={() => setActionError(false)} aria-label={t("common.close")}><Icon name="close" /></button></div>}
-      {unreachable
+      {unreachable && !messages.length
         ? <div className="round-table__error"><Icon name="cloud_off" />{t("roundTable.error.unreachable")}</div>
         : <MessageList
+            topicId={activeId}
+            ready={initialTopicLoaded}
             messages={messages}
             typingAgents={typingAgents}
             hasMoreBefore={hasMoreMessagesBefore}
@@ -401,7 +434,8 @@ export function RoundTable() {
             onOpenTopic={openTopic}
           />}
       <div className="round-table__composer-area">
-        <AuthorizationBubble requests={authorizations} onResolve={resolveAuthorization} />
+        {unreachable && messages.length > 0 && <p className="round-table__offline" role="status"><Icon name="cloud_off" />{t("roundTable.error.unreachable")}</p>}
+        {(isPhone || railed) && <div className="round-table__decisions">{decisions}</div>}
         <MessageComposer
           key={activeId}
           topicId={activeId}
@@ -410,6 +444,9 @@ export function RoundTable() {
           disabled={!activeId || unreachable}
           replyTo={replyTo}
           replyFocusRequest={replyFocusRequest?.topicId === activeId ? replyFocusRequest?.id : undefined}
+          mentionRequest={mentionRequest}
+          onMentionHandled={clearMentionRequest}
+          onCite={setCitedIds}
           onCancelReply={() => setReplyTo(undefined)}
           onSend={sendMessage}
         />
@@ -428,12 +465,14 @@ export function RoundTable() {
       onRefreshAgents={refreshAgents}
       onCreateTask={createTask}
       onTaskInstruction={addTaskInstruction}
-      onResolveApproval={resolveApproval}
       onCancelTask={cancelTask}
       onArchiveTask={archiveTask}
       onUnarchiveTask={unarchiveTask}
       onDeleteTask={deleteTask}
-      onClose={() => setRightPanelCollapsed(true)}
+      table={isPhone ? undefined : table}
+      decisions={isPhone ? undefined : decisions}
+      collapsed={railed}
+      onToggle={() => setRightPanelCollapsed((collapsed) => !collapsed)}
       onMobileClose={closeMobilePanel}
     />
     {mobilePanel && <button className="round-table__mobile-backdrop" onClick={closeMobilePanel} aria-label={t("roundTable.backdrop.closePanel")} />}

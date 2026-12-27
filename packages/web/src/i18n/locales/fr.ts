@@ -48,8 +48,6 @@ export const fr: Translations = {
       collapseTopics: "Rétracter les sujets",
       showParticipants: "Afficher les participants",
       collapseParticipants: "Rétracter les participants",
-      openSettings: "Ouvrir les paramètres",
-      settings: "Paramètres",
     },
     backdrop: {
       closeParticipants: "Fermer le volet des participants",
@@ -105,14 +103,16 @@ export const fr: Translations = {
   },
 
   topicList: {
-    brand: { tagline: "La table ronde" },
+    thinking: "{name} réfléchit ici",
+    unread: "Nouveau",
+    settings: "Paramètres",
     mobileClose: "Fermer les sujets",
     create: "Nouveau sujet",
     heading: "Sujets",
     navigation: "Sujets de discussion",
     itemUnread: "{title} · Messages non lus",
     search: {
-      placeholder: "Rechercher un sujet ou message…",
+      placeholder: "Rechercher",
       label: "Rechercher dans les sujets et messages",
       clear: "Effacer la recherche",
       messagesHeading: "Messages",
@@ -121,20 +121,39 @@ export const fr: Translations = {
     },
   },
 
+  tableStage: {
+    label: "La table ronde",
+    seat: "{name} : {status}",
+    status: {
+      idle: "À l’écoute",
+      thinking: "Réfléchit",
+      working: "Au travail",
+      waiting: "Vous attend",
+      received: "Lit",
+      done: "Terminé",
+      offline: "Absent",
+      elsewhere: "Occupé ailleurs",
+    },
+    center: {
+      progress: "{name}, {progress} %",
+      failed: "N’a pas abouti",
+      idle: "Aucune tâche en cours",
+      empty: "Personne à table pour l’instant",
+      unreachable: "Table injoignable",
+    },
+    invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis." },
+    menu: { talk: "Lui parler", remove: "Retirer de la table", disconnect: "Déconnecter", delete: "Supprimer l’agent" },
+  },
+
   agentPanel: {
+    directory: "Tous les agents et les rooms",
     header: {
       eyebrow: "Autour de la table",
       participants: { one: "{count} participant connecté", other: "{count} participants connectés" },
       refresh: "Rafraîchir les agents",
       closeParticipants: "Fermer les participants",
     },
-    human: {
-      role: "Hôte de la discussion",
-      online: "En ligne",
-    },
     agents: {
-      label: "Agents",
-      thinking: "Réflexion en cours",
       busyElsewhere: "Occupé dans « {topic} »",
       anotherConversation: "une autre conversation",
       delete: "Supprimer {name}",
@@ -171,26 +190,24 @@ export const fr: Translations = {
 
   agentTypingIndicator: {
     label: "Agents en réflexion",
-    status: "En réflexion",
-    typing: "{name} est en train d’écrire",
+    since: "réfléchit depuis",
   },
 
   authorizationBubble: {
     label: "Autorisations en attente",
-    title: "Autorisation demandée",
-    kind: { fileAttachment: "Partage de fichier", action: "Action proposée" },
+    task: { sensitive: "Pour la tâche « {title} ». Action sensible.", normal: "Pour la tâche « {title} »." },
+    answer: { approved: "Autorisé", rejected: "Refusé" },
+    rejectedNote: "Action refusée depuis Consilium",
     request: "{name} souhaite {action}",
     reject: "Refuser",
     approve: "Autoriser",
   },
 
   conversationActions: {
-    editTitle: "Modifier le sujet",
-    editLabel: "Modifier la conversation",
-    resetTitle: "Vider les messages",
-    resetLabel: "Réinitialiser la conversation",
-    deleteTitle: "Supprimer le sujet",
-    deleteLabel: "Supprimer la conversation",
+    menu: "Options du sujet",
+    edit: "Modifier le sujet",
+    reset: "Vider la discussion",
+    delete: "Supprimer le sujet",
   },
 
   messageComposer: {
@@ -234,7 +251,8 @@ export const fr: Translations = {
   messageList: {
     today: "Aujourd’hui",
     yesterday: "Hier",
-    agentBadge: "Agent",
+    toYou: "s’adresse à vous",
+    empty: { title: "La table est prête", text: "Écrivez un message, ou appelez un agent avec @." },
     loading: "Chargement…",
     loadOlder: "Afficher les messages précédents",
     download: "Télécharger {name}",
@@ -296,6 +314,7 @@ export const fr: Translations = {
       description: "Choisissez la langue de l’interface.",
       auto: "Automatique",
     },
+    motion: { title: "Animations", description: "Les jetons, les échanges et les transitions bougent. Désactivées, tout reste immobile." },
     notifications: {
       title: "Notifications système",
       description: "Recevoir une alerte lorsque Consilium attend votre attention.",
@@ -350,13 +369,7 @@ export const fr: Translations = {
   },
 
   taskItem: {
-    approval: {
-      riskRestricted: "Risque : sensible",
-      riskConfirmation: "Risque : confirmation",
-      block: "Bloquer",
-      allow: "Autoriser",
-      rejectedNote: "Action refusée depuis Consilium",
-    },
+    status: "{name}, {status}",
     instructions: {
       count: { one: "{count} instruction complémentaire", other: "{count} instructions complémentaires" },
       placeholder: "Ajoutez une contrainte ou une précision…",

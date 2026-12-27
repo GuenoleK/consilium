@@ -1,0 +1,39 @@
+.agent-token {
+  display: block; width: 100%; height: 100%; overflow: visible;
+  &__shape { stroke: transparent; stroke-width: 2; transition: fill .2s, stroke .2s; }
+  &__initials { fill: var(--cs-color-text); font: 700 14px var(--cs-font-body); transition: opacity .2s; }
+  &__dots { opacity: 0; transition: opacity .2s; }
+  &__slot { transform: translate(0, 1px); transition: transform .35s var(--cs-ease-out); }
+  &__dot { fill: var(--cs-color-text); }
+
+  &--thinking, &--working, &--waiting, &--received, &--done {
+    .agent-token__initials { opacity: 0; }
+    .agent-token__dots { opacity: 1; }
+  }
+  &--idle &__slot, &--thinking &__slot, &--working &__slot, &--received &__slot, &--offline &__slot {
+    &:nth-child(1) { transform: translate(-7.5px, 1px); }
+    &:nth-child(3) { transform: translate(7.5px, 1px); }
+  }
+  /* Two dots above, one below: a small face that moves as one block and is never deformed. */
+  &--waiting &__slot {
+    transform: translate(0, 5px);
+    &:nth-child(1) { transform: translate(-5.4px, -3.6px); }
+    &:nth-child(3) { transform: translate(5.4px, -3.6px); }
+  }
+  &--waiting &__dots { animation: agent-token-nod 3.7s ease-in-out infinite; }
+  &--thinking &__dot { animation: agent-token-wave 1.15s ease-in-out infinite; }
+  &--working &__dot { animation: agent-token-light 1.9s ease-in-out infinite; }
+  &--thinking &__slot:nth-child(2) &__dot { animation-delay: .16s; }
+  &--thinking &__slot:nth-child(3) &__dot { animation-delay: .32s; }
+  &--working &__slot:nth-child(2) &__dot { animation-delay: .27s; }
+  &--working &__slot:nth-child(3) &__dot { animation-delay: .54s; }
+  &--offline &__shape { fill: var(--cs-color-panel); stroke: #4f6b60; stroke-dasharray: 5 4; }
+}
+
+@keyframes agent-token-wave { 0%, 60%, 100% { transform: none; opacity: .55; } 30% { transform: translateY(-4px); opacity: 1; } }
+@keyframes agent-token-light { 0%, 60%, 100% { opacity: .3; } 30% { opacity: 1; } }
+@keyframes agent-token-nod { 0%, 100% { transform: translateY(-.9px); } 50% { transform: translateY(.9px); } }
+
+@media (prefers-reduced-motion: reduce) {
+  .agent-token, .agent-token * { animation: none !important; transition: none !important; }
+}

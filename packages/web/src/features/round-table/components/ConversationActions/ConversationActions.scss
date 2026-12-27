@@ -1,5 +1,7 @@
 .conversation-actions {
-  display: flex; align-items: center; gap: 4px;
-  button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: 10px; background: transparent; color: var(--cs-color-text-muted); &:hover:not(:disabled) { background: var(--cs-color-surface-soft); color: var(--cs-color-text); } &:disabled { cursor: default; opacity: .35; } }
-  &__delete:hover:not(:disabled) { background: var(--cs-color-accent-soft) !important; color: var(--cs-color-accent-strong) !important; }
+  position: relative; flex: 0 0 auto;
+  &__trigger { display: grid; place-items: center; width: 44px; height: 44px; border: 0; border-radius: 12px; background: transparent; color: var(--cs-color-text); &:hover:not(:disabled), &[aria-expanded="true"] { background: var(--cs-color-surface-soft); } &:focus-visible { outline: 2px solid var(--cs-color-accent); } &:disabled { opacity: .35; } }
+  &__menu { position: absolute; z-index: 10; top: 50px; right: 0; display: grid; gap: 2px; width: 250px; padding: 8px; border-radius: 16px; background: var(--cs-color-surface); box-shadow: 0 12px 34px rgba(20, 33, 29, .18); animation: conversation-actions-pop .2s var(--cs-ease-out); button { min-height: 44px; padding: 0 12px; border: 0; border-radius: 10px; background: transparent; color: inherit; text-align: left; &:hover, &:focus-visible { background: var(--cs-color-surface-soft); outline: 0; } } }
 }
+@keyframes conversation-actions-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+@media (prefers-reduced-motion: reduce) { .conversation-actions__menu { animation: none; } }

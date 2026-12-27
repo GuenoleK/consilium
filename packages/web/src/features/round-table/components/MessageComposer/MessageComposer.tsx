@@ -7,6 +7,7 @@ import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
 import { AttachmentList } from "./components/AttachmentList/AttachmentList";
 import { MentionSuggestions, type MentionSuggestion } from "./components/MentionSuggestions/MentionSuggestions";
 import { ConversationSuggestions } from "./components/ConversationSuggestions/ConversationSuggestions";
+import { citedAgents } from "../TableStage/tableMoods";
 import "./MessageComposer.scss";
 
 interface MentionContext { kind: "agent" | "topic"; start: number; end: number; query: string; }
@@ -62,13 +63,18 @@ function queueDraftWrite(topicId: string, draft: ComposerDraft, remove = false) 
   return nextWrite;
 }
 
-export const MessageComposer = memo(function MessageComposer({ topicId, agents, topics, disabled, replyTo, replyFocusRequest, onCancelReply, onSend }: {
+export const MessageComposer = memo(function MessageComposer({ topicId, agents, topics, disabled, replyTo, replyFocusRequest, mentionRequest, onMentionHandled, onCite, onCancelReply, onSend }: {
   topicId?: string;
   agents: Agent[];
   topics: Topic[];
   disabled?: boolean;
   replyTo?: Message;
   replyFocusRequest?: number;
+  /** Agent to address, asked from the table. */
+  mentionRequest?: string;
+  onMentionHandled: () => void;
+  /** Agents cited in the draft. */
+  onCite: (agentIds: string[]) => void;
   onCancelReply: () => void;
   onSend: (body: string, files: File[], replyToId?: string) => Promise<void>;
 }) {
@@ -139,6 +145,20 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
     const frame = window.requestAnimationFrame(() => textareaRef.current?.focus());
     return () => window.cancelAnimationFrame(frame);
   }, [disabled, isSending, replyFocusRequest]);
+
+  const citedKey = citedAgents(body, connectedAgents.map((agent) => agent.id)).join(" ");
+  useEffect(() => onCite(citedKey ? citedKey.split(" ") : []), [citedKey, onCite]);
+  useEffect(() => {
+    if (!mentionRequest) return;
+    markLocalChange();
+    setBody((current) => `${current}${current && !/\s$/.test(current) ? " " : ""}@${mentionRequest} `);
+    onMentionHandled();
+    window.requestAnimationFrame(() => {
+      const textarea = textareaRef.current;
+      textarea?.focus();
+      textarea?.setSelectionRange(textarea.value.length, textarea.value.length);
+    });
+  }, [mentionRequest, onMentionHandled]);
 
   const markLocalChange = () => {
     hasLocalChangesRef.current = true;
@@ -299,7 +319,7 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
       <div className="message-composer__tools">
         <button type="button" disabled={isSending} onClick={() => inputRef.current?.click()} aria-label={t("messageComposer.attach")}><Icon name="add" /></button>
         <span className={fileTooLarge ? "message-composer__limit message-composer__limit--error" : "message-composer__limit"} role={fileTooLarge ? "alert" : undefined}>{isSending ? t(files.length ? "messageComposer.status.sendingMedia" : "messageComposer.status.sending") : t(fileTooLarge ? "messageComposer.fileTooLarge" : "messageComposer.limit", { size: MAX_ATTACHMENT_MB })}</span>
-        <button type="button" className={`message-composer__send${isSending ? " message-composer__send--sending" : ""}`} disabled={(!body.trim() && !files.length) || disabled || isSending} onClick={() => void submit()} aria-label={sendLabel} title={sendLabel} aria-busy={isSending}><Icon name="arrow_upward" /></button>
+        <button type="button" className={`message-composer__send${isSending ? " message-composer__send--sending" : ""}`} disabled={(!body.trim() && !files.length) || disabled || isSending} onClick={() => void submit()} aria-label={sendLabel} title={sendLabel} aria-busy={isSending}>{isSending ? <Icon name="arrow_upward" /> : t("messageComposer.send.idle")}</button>
       </div>
     </div>
     <small>{t("messageComposer.hint")}</small>

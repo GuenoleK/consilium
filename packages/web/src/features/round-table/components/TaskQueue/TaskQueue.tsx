@@ -10,16 +10,16 @@ const terminalTaskStatuses = new Set<ConsiliumTask["status"]>(["completed", "fai
 interface TaskQueueProps {
   tasks: ConsiliumTask[];
   agents: Agent[];
+  allAgents: Agent[];
   onCreate: (input: { title: string; description: string; assignedAgentId?: string }) => Promise<void>;
   onInstruction: (taskId: string, body: string) => Promise<void>;
-  onResolve: (taskId: string, approvalId: string, decision: "approved" | "rejected", note?: string) => Promise<void>;
   onCancel: (taskId: string) => void | Promise<void>;
   onArchive: (taskId: string) => Promise<void>;
   onUnarchive: (taskId: string) => Promise<void>;
   onDelete: (taskId: string) => void | Promise<void>;
 }
 
-export function TaskQueue({ tasks, agents, onCreate, onInstruction, onResolve, onCancel, onArchive, onUnarchive, onDelete }: TaskQueueProps) {
+export function TaskQueue({ tasks, agents, allAgents, onCreate, onInstruction, onCancel, onArchive, onUnarchive, onDelete }: TaskQueueProps) {
   const { t } = useTranslation();
   const [creating, setCreating] = useState(false);
   const [title, setTitle] = useState("");
@@ -34,7 +34,7 @@ export function TaskQueue({ tasks, agents, onCreate, onInstruction, onResolve, o
   const pendingCount = activeTasks.filter((task) => task.status === "awaiting_approval" || task.status === "waiting_for_input").length;
   const renderTasks = (sectionTasks: ConsiliumTask[], emptyMessage: string) => sectionTasks.length ? (
     <div className="task-queue__list">
-      {sectionTasks.map((task) => <TaskItem key={task.id} task={task} onInstruction={onInstruction} onResolve={onResolve} onCancel={onCancel} onArchive={onArchive} onUnarchive={onUnarchive} onDelete={onDelete} />)}
+      {sectionTasks.map((task) => <TaskItem key={task.id} task={task} agentName={allAgents.find((agent) => agent.id.toLowerCase() === task.assignedAgentId?.toLowerCase())?.name || task.assignedAgentId} onInstruction={onInstruction} onCancel={onCancel} onArchive={onArchive} onUnarchive={onUnarchive} onDelete={onDelete} />)}
     </div>
   ) : (
     <div className="task-queue__empty"><Icon name="task_alt" /><p>{emptyMessage}</p></div>

@@ -50,8 +50,6 @@ export const en = {
       collapseTopics: "Collapse topics",
       showParticipants: "Show participants",
       collapseParticipants: "Collapse participants",
-      openSettings: "Open settings",
-      settings: "Settings",
     },
     backdrop: {
       closeParticipants: "Close the participants pane",
@@ -107,14 +105,16 @@ export const en = {
   },
 
   topicList: {
-    brand: { tagline: "The round table" },
+    thinking: "{name} is thinking here",
+    unread: "New",
+    settings: "Settings",
     mobileClose: "Close topics",
     create: "New topic",
     heading: "Topics",
     navigation: "Discussion topics",
     itemUnread: "{title} · Unread messages",
     search: {
-      placeholder: "Search topics or messages…",
+      placeholder: "Search",
       label: "Search topics and messages",
       clear: "Clear search",
       messagesHeading: "Messages",
@@ -123,20 +123,39 @@ export const en = {
     },
   },
 
+  tableStage: {
+    label: "The round table",
+    seat: "{name}: {status}",
+    status: {
+      idle: "Listening",
+      thinking: "Thinking",
+      working: "At work",
+      waiting: "Waiting for you",
+      received: "Reading",
+      done: "Done",
+      offline: "Away",
+      elsewhere: "Busy elsewhere",
+    },
+    center: {
+      progress: "{name}, {progress}%",
+      failed: "Did not succeed",
+      idle: "No task in progress",
+      empty: "Nobody at the table yet",
+      unreachable: "Table out of reach",
+    },
+    invite: { label: "Invite an agent to this table", empty: "All your agents are seated." },
+    menu: { talk: "Talk to this agent", remove: "Remove from the table", disconnect: "Disconnect", delete: "Delete the agent" },
+  },
+
   agentPanel: {
+    directory: "All agents and rooms",
     header: {
       eyebrow: "Around the table",
       participants: { one: "{count} participant connected", other: "{count} participants connected" },
       refresh: "Refresh agents",
       closeParticipants: "Close participants",
     },
-    human: {
-      role: "Discussion host",
-      online: "Online",
-    },
     agents: {
-      label: "Agents",
-      thinking: "Thinking",
       busyElsewhere: "Busy in “{topic}”",
       anotherConversation: "another conversation",
       delete: "Delete {name}",
@@ -173,26 +192,24 @@ export const en = {
 
   agentTypingIndicator: {
     label: "Agents thinking",
-    status: "Thinking",
-    typing: "{name} is typing",
+    since: "has been thinking for",
   },
 
   authorizationBubble: {
     label: "Pending authorizations",
-    title: "Authorization requested",
-    kind: { fileAttachment: "File sharing", action: "Proposed action" },
+    task: { sensitive: "For the task “{title}”. Sensitive action.", normal: "For the task “{title}”." },
+    answer: { approved: "Allowed", rejected: "Declined" },
+    rejectedNote: "Action declined from Consilium",
     request: "{name} wants to {action}",
     reject: "Decline",
     approve: "Allow",
   },
 
   conversationActions: {
-    editTitle: "Edit topic",
-    editLabel: "Edit conversation",
-    resetTitle: "Clear messages",
-    resetLabel: "Reset conversation",
-    deleteTitle: "Delete topic",
-    deleteLabel: "Delete conversation",
+    menu: "Topic options",
+    edit: "Edit topic",
+    reset: "Clear the discussion",
+    delete: "Delete topic",
   },
 
   messageComposer: {
@@ -236,7 +253,8 @@ export const en = {
   messageList: {
     today: "Today",
     yesterday: "Yesterday",
-    agentBadge: "Agent",
+    toYou: "to you",
+    empty: { title: "The table is set", text: "Write a message, or call an agent with @." },
     loading: "Loading…",
     loadOlder: "Show previous messages",
     download: "Download {name}",
@@ -298,6 +316,7 @@ export const en = {
       description: "Choose the language of the interface.",
       auto: "Automatic",
     },
+    motion: { title: "Animations", description: "Tokens, exchanges and transitions move. Turned off, everything stays still." },
     notifications: {
       title: "System notifications",
       description: "Get an alert when Consilium needs your attention.",
@@ -352,13 +371,7 @@ export const en = {
   },
 
   taskItem: {
-    approval: {
-      riskRestricted: "Risk: sensitive",
-      riskConfirmation: "Risk: confirmation",
-      block: "Block",
-      allow: "Allow",
-      rejectedNote: "Action declined from Consilium",
-    },
+    status: "{name}, {status}",
     instructions: {
       count: { one: "{count} additional instruction", other: "{count} additional instructions" },
       placeholder: "Add a constraint or a clarification…",

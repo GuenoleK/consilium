@@ -1,13 +1,14 @@
-import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent } from "react";
+import { useEffect, useRef, useState, type MouseEvent as ReactMouseEvent, type PointerEvent as ReactPointerEvent, type ReactNode } from "react";
 import type { Agent, ConsiliumTask, Topic } from "@consilium/core";
 import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useSpinCycle } from "../../../../shared/hooks/useSpinCycle";
+import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { TaskQueue } from "../TaskQueue/TaskQueue";
 import { ParticipantPicker } from "./ParticipantPicker/ParticipantPicker";
 import "./AgentPanel.scss";
 
-const initials = (name: string) => name.slice(0, 2).toUpperCase();
+const entryMoods: Partial<Record<Agent["status"], TokenMood>> = { working: "thinking", away: "offline", offline: "offline" };
 const connectedStatuses = new Set<Agent["status"]>(["online", "listening", "working"]);
 
 type RoomSortMode = "alphabetical" | "chronological" | "custom";
@@ -53,9 +54,8 @@ const sortRooms = (rooms: RoomRecord[], preference: RoomPreference, locale: stri
   return sorted.sort(compareRoomTitle);
 };
 
-function AgentEntry({ agent, index, contextTopicId, onDisconnect, onDelete, onRemoveFromRoom }: {
+function AgentEntry({ agent, contextTopicId, onDisconnect, onDelete, onRemoveFromRoom }: {
   agent: Agent;
-  index: number;
   contextTopicId?: string;
   onDisconnect: (id: string) => void;
   onDelete: (id: string) => void;
@@ -65,12 +65,11 @@ function AgentEntry({ agent, index, contextTopicId, onDisconnect, onDelete, onRe
   const statusLabel = t(`agentStatus.${agent.status}`);
   const isWorkingElsewhere = agent.status === "working" && agent.activeTopicId && agent.activeTopicId !== contextTopicId;
   return <div className={`agent-panel__agent agent-panel__agent--${agent.status}`}>
-    <span className="agent-panel__avatar-wrap"><span className={`agent-panel__avatar agent-panel__avatar--${index % 2 ? "purple" : "blue"}`}>{initials(agent.name)}</span><i className={`agent-panel__status agent-panel__status--${agent.status}`} title={statusLabel} /></span>
+    <span className="agent-panel__avatar"><AgentToken id={agent.id} name={agent.name} mood={entryMoods[agent.status]} /></span>
     <div>
       <strong>{agent.name}</strong>
       <small className="agent-panel__agent-meta">
         <span>{isWorkingElsewhere ? t("agentPanel.agents.busyElsewhere", { topic: agent.activeTopicTitle || t("agentPanel.agents.anotherConversation") }) : `${agent.model || t("common.unknownModel")} · ${statusLabel}`}</span>
-        {agent.status === "working" && <span className="agent-panel__thinking" aria-label={t("agentPanel.agents.thinking")}><i /><i /><i /></span>}
       </small>
     </div>
     <span className="agent-panel__agent-actions">
@@ -94,16 +93,19 @@ interface AgentPanelProps {
   onRefreshAgents: () => Promise<void>;
   onCreateTask: (input: { title: string; description: string; assignedAgentId?: string }) => Promise<void>;
   onTaskInstruction: (taskId: string, body: string) => Promise<void>;
-  onResolveApproval: (taskId: string, approvalId: string, decision: "approved" | "rejected", note?: string) => Promise<void>;
   onCancelTask: (taskId: string) => void | Promise<void>;
   onArchiveTask: (taskId: string) => Promise<void>;
   onUnarchiveTask: (taskId: string) => Promise<void>;
   onDeleteTask: (taskId: string) => void | Promise<void>;
-  onClose?: () => void;
+  /** The round table, or its narrow version when the panel is collapsed. */
+  table?: ReactNode;
+  decisions?: ReactNode;
+  collapsed: boolean;
+  onToggle: () => void;
   onMobileClose?: () => void;
 }
 
-export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onResolveApproval, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, onClose, onMobileClose }: AgentPanelProps) {
+export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, table, decisions, collapsed, onToggle, onMobileClose }: AgentPanelProps) {
   const { t, locale } = useTranslation();
   const { spinning: refreshing, runSpinCycle } = useSpinCycle();
   const [freeExpanded, setFreeExpanded] = useState(true);
@@ -260,14 +262,35 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
 
   const draggedRoom = roomDrag ? rooms.find(({ topic }) => topic.id === roomDrag.sourceId) : undefined;
 
-  return <aside className="agent-panel">
-    <div className="agent-panel__header"><div><span>{t("agentPanel.header.eyebrow")}</span><strong>{t("agentPanel.header.participants", { count: participantCount })}</strong></div><div className="agent-panel__header-actions"><button className={refreshing ? "agent-panel__refresh agent-panel__refresh--loading" : "agent-panel__refresh"} type="button" disabled={refreshing} onClick={() => void runSpinCycle(onRefreshAgents)} aria-label={t("agentPanel.header.refresh")} title={t("agentPanel.header.refresh")}><Icon name="refresh" /></button>{onClose && <button className="agent-panel__drawer-close" type="button" onClick={onClose} aria-label={t("agentPanel.header.closeParticipants")} title={t("agentPanel.header.closeParticipants")}><Icon name="close" /></button>}<button className="agent-panel__mobile-close" type="button" onClick={onMobileClose} aria-label={t("agentPanel.header.closeParticipants")}><Icon name="close" /></button></div></div>
-    <div className="agent-panel__human"><span className="agent-panel__avatar-wrap"><span className="agent-panel__avatar agent-panel__avatar--human">{initials(t("common.you"))}</span><i className="agent-panel__status agent-panel__status--online" title={t("agentPanel.human.online")} /></span><div><strong>{t("common.you")}</strong><small>{t("agentPanel.human.role")}</small></div></div>
-    <div className="agent-panel__label"><span>{t("agentPanel.agents.label")}</span><strong>{agents.length}</strong></div>
+  const toggleLabel = t(collapsed ? "roundTable.header.showParticipants" : "roundTable.header.collapseParticipants");
+
+  return <aside className={`agent-panel${collapsed ? " agent-panel--rail" : ""}`} aria-label={t("agentPanel.header.eyebrow")}>
+    <div className="agent-panel__header">
+      <button className="agent-panel__toggle" type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}><Icon name={collapsed ? "left_panel_close" : "right_panel_close"} /></button>
+      <strong className="agent-panel__count">{t("agentPanel.header.participants", { count: participantCount })}</strong>
+      <button className={refreshing ? "agent-panel__refresh agent-panel__refresh--loading" : "agent-panel__refresh"} type="button" disabled={refreshing} onClick={() => void runSpinCycle(onRefreshAgents)} aria-label={t("agentPanel.header.refresh")} title={t("agentPanel.header.refresh")}><Icon name="refresh" /></button>
+      <button className="agent-panel__mobile-close" type="button" onClick={onMobileClose} aria-label={t("agentPanel.header.closeParticipants")}><Icon name="close" /></button>
+    </div>
+    {table}
+    {!collapsed && <div className="agent-panel__details">
+      {decisions}
+    <TaskQueue
+      tasks={tasks}
+      agents={connectedAgents}
+      allAgents={agents}
+      onCreate={onCreateTask}
+      onInstruction={onTaskInstruction}
+      onCancel={onCancelTask}
+      onArchive={onArchiveTask}
+      onUnarchive={onUnarchiveTask}
+      onDelete={onDeleteTask}
+    />
+    <details className="agent-panel__directory">
+      <summary><span>{t("agentPanel.directory")}</span><strong>{agents.length}</strong><Icon name="expand_more" /></summary>
     <details className="agent-panel__group" open={freeExpanded} onToggle={(event) => setFreeExpanded(event.currentTarget.open)}>
       <summary><span>{t("agentPanel.free.label")}</span><strong className="agent-panel__group-count">{freeAgents.length}</strong><Icon name="expand_more" /></summary>
       <div className="agent-panel__agents">
-        {freeAgents.map((agent, index) => <AgentEntry key={agent.id} agent={agent} index={index} contextTopicId={undefined} onDisconnect={onDisconnect} onDelete={onDeleteAgent} />)}
+        {freeAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={undefined} onDisconnect={onDisconnect} onDelete={onDeleteAgent} />)}
         {!freeAgents.length && <p className="agent-panel__empty">{t("agentPanel.free.empty")}</p>}
       </div>
     </details>
@@ -302,7 +325,7 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
           <span onClick={(event) => event.stopPropagation()}><ParticipantPicker agents={agents} participantIds={topic.participantIds} onAdd={(agentId) => onAddParticipant(topic.id, agentId)} /></span>
         </summary>
         <div className="agent-panel__agents" onPointerDown={(event) => startRoomPress(event, topic.id)}>
-          {roomAgents.map((agent, index) => <AgentEntry key={agent.id} agent={agent} index={index} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} onRemoveFromRoom={() => void onRemoveParticipant(topic.id, agent.id)} />)}
+          {roomAgents.map((agent) => <AgentEntry key={agent.id} agent={agent} contextTopicId={topic.id} onDisconnect={onDisconnect} onDelete={onDeleteAgent} onRemoveFromRoom={() => void onRemoveParticipant(topic.id, agent.id)} />)}
           {!roomAgents.length && <p className="agent-panel__empty">{t("agentPanel.rooms.emptyRoom")}</p>}
         </div>
       </details>)}
@@ -313,16 +336,7 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
       <span><strong>{draggedRoom.topic.title}</strong><small>#{draggedRoom.topic.mentionKey}</small></span>
       <b>{draggedRoom.agents.length}</b>
     </div>}
-    <TaskQueue
-      tasks={tasks}
-      agents={connectedAgents}
-      onCreate={onCreateTask}
-      onInstruction={onTaskInstruction}
-      onResolve={onResolveApproval}
-      onCancel={onCancelTask}
-      onArchive={onArchiveTask}
-      onUnarchive={onUnarchiveTask}
-      onDelete={onDeleteTask}
-    />
+    </details>
+    </div>}
   </aside>;
 }

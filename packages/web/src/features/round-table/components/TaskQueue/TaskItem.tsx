@@ -5,36 +5,33 @@ import { Icon } from "../../../../shared/components/Icon/Icon";
 
 interface TaskItemProps {
   task: ConsiliumTask;
+  agentName?: string;
   onInstruction: (taskId: string, body: string) => Promise<void>;
-  onResolve: (taskId: string, approvalId: string, decision: "approved" | "rejected", note?: string) => Promise<void>;
   onCancel: (taskId: string) => void | Promise<void>;
   onArchive: (taskId: string) => Promise<void>;
   onUnarchive: (taskId: string) => Promise<void>;
   onDelete: (taskId: string) => void | Promise<void>;
 }
 
-export function TaskItem({ task, onInstruction, onResolve, onCancel, onArchive, onUnarchive, onDelete }: TaskItemProps) {
+export function TaskItem({ task, agentName, onInstruction, onCancel, onArchive, onUnarchive, onDelete }: TaskItemProps) {
   const { t } = useTranslation();
   const [instructionOpen, setInstructionOpen] = useState(false);
   const [instruction, setInstruction] = useState("");
-  const pendingApproval = task.approvals.find((approval) => approval.status === "pending");
   const terminal = ["completed", "failed", "cancelled"].includes(task.status);
   const archived = Boolean(task.archivedAt);
 
   return <article className={`task-item task-item--${task.status}${archived ? " task-item--archived" : ""}`}>
-    <header className="task-item__header"><span className="task-item__status">{t(`taskStatus.${task.status}`)}</span><span>{task.progress}%</span></header>
-    <h3 className="task-item__title">{task.title}</h3>
-    {task.description && <p className="task-item__description">{task.description}</p>}
-    {task.progress > 0 && !terminal && <div className="task-item__progress"><i style={{ width: `${task.progress}%` }} /></div>}
-    {pendingApproval && <section className="task-item__approval">
-      <div><Icon name="policy" /><strong>{pendingApproval.action}</strong></div>
-      <p>{pendingApproval.details}</p>
-      <small>{t(pendingApproval.riskLevel === "restricted" ? "taskItem.approval.riskRestricted" : "taskItem.approval.riskConfirmation")}</small>
-      <div className="task-item__approval-actions">
-        <button onClick={() => void onResolve(task.id, pendingApproval.id, "rejected", t("taskItem.approval.rejectedNote"))}><Icon name="block" />{t("taskItem.approval.block")}</button>
-        <button className="task-item__approve" onClick={() => void onResolve(task.id, pendingApproval.id, "approved")}><Icon name="check" />{t("taskItem.approval.allow")}</button>
+    <header className="task-item__header">
+      <svg className="task-item__ring" viewBox="0 0 34 34" aria-hidden="true">
+        <circle cx="17" cy="17" r="13" />
+        {(task.progress > 0 || task.status === "completed") && <circle className="task-item__ring-value" cx="17" cy="17" r="13" pathLength="100" strokeDasharray={`${task.status === "completed" ? 100 : task.progress} 200`} transform="rotate(-90 17 17)" />}
+      </svg>
+      <div>
+        <h3 className="task-item__title">{task.title}</h3>
+        <span className="task-item__status">{agentName ? t("taskItem.status", { name: agentName, status: t(`taskStatus.${task.status}`) }) : t(`taskStatus.${task.status}`)}{!terminal && task.progress > 0 && ` (${task.progress} %)`}</span>
       </div>
-    </section>}
+    </header>
+    {task.description && <p className="task-item__description">{task.description}</p>}
     {task.result && <p className="task-item__result"><Icon name="task_alt" />{task.result}</p>}
     {task.error && <p className="task-item__error"><Icon name="error" />{task.error}</p>}
     {task.instructions.length > 0 && <small className="task-item__instruction-count">{t("taskItem.instructions.count", { count: task.instructions.length })}</small>}
