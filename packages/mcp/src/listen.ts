@@ -98,6 +98,8 @@ while (Date.now() < deadline) {
   const seenVersion = eventWaiter.version();
   try {
     const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
+    // Deleted by the user while this command was waiting.
+    if (!agent && ownerSessionId) finish({ timedOut: false, disconnected: true, messages: [] });
     if (!agent) fail(`Agent ${agentId} is not registered. Call register_agent through the Consilium MCP first.`);
     // Presence belongs to the MCP session that registered the agent. This command only keeps it
     // fresh, and stops as soon as that session is disconnected or replaced.

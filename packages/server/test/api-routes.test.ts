@@ -251,3 +251,35 @@ test("the site serves its manifest and icon with the types browsers expect", asy
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("deleting a topic also deletes the chosen agents that sit nowhere else, for good", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "consilium-delete-topic-"));
+  try {
+    const store = new ConsiliumStore(join(directory, "consilium.json"));
+    const app = createApp(store);
+    const topic = await store.createTopic({ title: "Short lived", description: "" });
+    const other = await store.createTopic({ title: "Other", description: "" });
+    const register = (id: string, claimSession: boolean) => store.registerAgent({ id, name: id, sessionId: `${id}-session`, status: "listening", claimSession });
+    for (const id of ["alone", "kept", "shared", "outsider"]) await register(id, true);
+    for (const id of ["alone", "kept", "shared"]) await store.addParticipant(topic.id, id);
+    await store.addParticipant(other.id, "shared");
+    const ids = async () => (await store.listAgents()).map((agent) => agent.id).filter((id) => ["alone", "kept", "shared", "outsider"].includes(id));
+
+    const invalid = await app.request(`http://consilium.test/api/topics/${topic.id}?agentId=not%20valid`, { method: "DELETE" });
+    assert.equal(invalid.status, 400);
+
+    const response = await app.request(`http://consilium.test/api/topics/${topic.id}?agentId=alone&agentId=shared&agentId=outsider`, { method: "DELETE" });
+    assert.equal(response.status, 204);
+    assert.deepEqual(await ids(), ["kept", "shared", "outsider"]);
+
+    assert.equal((await register("alone", false)).status, "offline");
+    assert.deepEqual(await ids(), ["kept", "shared", "outsider"], "a heartbeat does not bring a deleted agent back");
+    await register("alone", true);
+    assert.ok((await ids()).includes("alone"), "joining the table again does");
+
+    await app.request(`http://consilium.test/api/topics/${other.id}`, { method: "DELETE" });
+    assert.ok((await ids()).includes("shared"), "agents are kept unless asked");
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

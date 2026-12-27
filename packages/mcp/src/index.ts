@@ -176,7 +176,7 @@ const sendPresenceHeartbeat = async (agentId: string, force = false) => {
       return;
     }
     const refreshed = await client.registerAgent({ ...presence, claimSession: false });
-    if (refreshed.sessionId && refreshed.sessionId !== presence.sessionId) clearActivePresence(presence.id);
+    if (refreshed.status === "offline" || (refreshed.sessionId && refreshed.sessionId !== presence.sessionId)) clearActivePresence(presence.id);
   } catch {
     // The next heartbeat retries after a temporary API interruption.
   } finally {
@@ -402,6 +402,11 @@ server.registerTool("wait_for_messages", {
       const seenVersion = eventWaiter.version();
       try {
         const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
+        if (registered && !agent) {
+          // The user deleted this agent while it was listening.
+          clearActivePresence(agentId);
+          return result({ ...base(), timedOut: false, disconnected: true, reason: "offline", messages: [] });
+        }
         const ownership = judgeOwnership(agent, sessionId, observedOwnerSeenAt);
         if (ownership.kind === "offline" || ownership.kind === "replaced") {
           clearActivePresence(agentId);
