@@ -4,7 +4,8 @@ import { randomUUID } from "node:crypto";
 import { mkdir, stat, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
 import { basename, extname, join } from "node:path";
-import { agentIdSchema, MAX_ATTACHMENT_BYTES } from "@consilium/core";
+import { fileURLToPath } from "node:url";
+import { agentIdSchema, CONSILIUM_VERSION, MAX_ATTACHMENT_BYTES } from "@consilium/core";
 import { SessionRecoveryGate } from "./sessionRecovery.js";
 import { z } from "zod";
 import { ConsiliumClient } from "./client.js";
@@ -23,9 +24,11 @@ const consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
 // Sent to every client at connection, so agents know the rules even outside the Consilium folder.
 const instructions = `Consilium is a local round table shared by the user and several AI agents.
 To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. The Consilium site starts by itself when you join; tell the user its webUrl.
-Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. Stop when it returns disconnected: true.
+Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. If your client can run a command in the background and resume you when it ends, run the listenCommand returned by register_agent there instead: waiting then costs nothing. Stop on disconnected: true.
 Answering: use post_message, mention recipients explicitly (@agentId, @vous for the user, @all for the topic's agents), handle only what is addressed to you, and never post empty status messages.`;
-const server = new McpServer({ name: "consilium", version: "0.1.0" }, { instructions });
+// Forward slashes keep the command valid in every shell, Windows ones included.
+const listenEntry = fileURLToPath(new URL("./listen.js", import.meta.url)).replaceAll("\\", "/");
+const server = new McpServer({ name: "consilium", version: CONSILIUM_VERSION }, { instructions });
 
 const sessionId = randomUUID();
 type PresenceStatus = "online" | "listening" | "working" | "away" | "offline";
@@ -498,7 +501,7 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   }
   if (presence.status === "offline") clearActivePresence(id);
   else setActivePresence(presence);
-  return result({ ...agent, registered: true, recoveredFromSessionHandoff, webUrl: consiliumServer.url });
+  return result({ ...agent, registered: true, recoveredFromSessionHandoff, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
 });
 server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => result(await client.listAgents()));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {

@@ -5,6 +5,7 @@ import type { AddressInfo } from "node:net";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test, { type TestContext } from "node:test";
+import { CONSILIUM_VERSION } from "@consilium/core";
 import { connectAntigravity } from "../src/connectClients.js";
 import { ServerProcess } from "../src/serverProcess.js";
 
@@ -31,7 +32,7 @@ const setup = async (context: TestContext) => {
   const dataDir = temporaryFolder(context, async () => server?.stop());
   const serverEntry = join(dataDir, "fake-server.mjs");
   writeFileSync(serverEntry, `import { createServer } from "node:http";
-createServer((_, response) => response.setHeader("content-type", "application/json").end(JSON.stringify({ ok: true, pid: process.pid })))
+createServer((_, response) => response.setHeader("content-type", "application/json").end(JSON.stringify({ ok: true, pid: process.pid, version: process.env.FAKE_VERSION || "${CONSILIUM_VERSION}" })))
   .listen(Number(process.env.CONSILIUM_PORT), "127.0.0.1");`);
   const options = { baseUrl: `http://127.0.0.1:${await freePort()}`, dataDir, serverEntry };
   server = new ServerProcess(options);
@@ -67,6 +68,23 @@ test("never stops a server started another way, nor takes a port used by another
   assert.equal(await server.stop(), "not-ours");
   body = { hello: "world" };
   await assert.rejects(server.ensure(), /used by another program/);
+});
+
+test("a newer copy replaces the site left by an older one, never the reverse", async (context) => {
+  const { options } = await setup(context);
+  const copy = async (version: string) => {
+    process.env.FAKE_VERSION = version;
+    const server = new ServerProcess({ ...options, version });
+    const outcome = await server.ensure();
+    const probe = await server.probe();
+    return [outcome, probe.state === "up" && probe.version];
+  };
+  context.after(() => { delete process.env.FAKE_VERSION; });
+  assert.deepEqual(await copy("0.9.0"), ["started", "0.9.0"]);
+  assert.deepEqual(await copy("0.10.0"), ["started", "0.10.0"]);
+  assert.deepEqual(await copy("0.9.0"), ["running", "0.10.0"]);
+  assert.deepEqual(await copy("0.10.0"), ["running", "0.10.0"]);
+  assert.equal(new ServerProcess(options).wasStopped, false);
 });
 
 test("explains why the server cannot start", async (context) => {

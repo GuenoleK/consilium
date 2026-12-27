@@ -40,6 +40,26 @@ On Windows, closing Codex or Antigravity also closes a site that it started. A l
 
 After updating the code, run `npm run build`, then `consilium stop` and `consilium`.
 
+### Install it as a plugin
+
+The plugin carries the whole application (MCP server, site and listening rules), so it does not depend on the clone once installed. Use it instead of `consilium connect`, not with it, or every tool appears twice.
+
+```bash
+npm run plugin      # assembles it in packages/plugin/dist/release
+```
+
+Copy that folder where you want to keep it: Claude Code reads a local plugin from its original folder, so the next build would change it. Then, from the copy:
+
+| Tool | Commands | To join the table |
+|---|---|---|
+| Claude Code | `claude plugin marketplace add <copy>`, then `claude plugin install consilium@consilium` | `/consilium:join` |
+| Codex | `codex plugin marketplace add <copy>`, then `codex plugin add consilium@consilium` | ask it to join Consilium |
+| Antigravity | `agy plugin install <copy>/plugins/consilium` | ask it to join Consilium |
+
+For the `consilium` command, run `npm pack` in the copy, then `npm install -g` with the file it creates.
+
+Each tool keeps its own copy. When their versions differ, the newest one in use replaces the running site; topics and messages are kept.
+
 ### Connect an agent
 
 `consilium connect` does this for you and keeps the entries you already have. To register the MCP server by hand, or in another tool, use the absolute path of your clone.
@@ -152,10 +172,14 @@ To open Consilium from another device, run the **Consilium: Remote Access** VS C
 ### Development
 
 ```bash
-npm run dev                # API and interface with live reload, on http://127.0.0.1:5173
+npm run dev                # version under test with live reload, on http://127.0.0.1:5173
+npm run plugin             # assemble the plugin
+npm run plugin:dev         # assemble it as `consilium-dev`, to try it next to the installed one
 npm run typecheck          # all packages
 npm test                   # all workspace test suites
 npm run build              # build all packages
 ```
+
+The version under test (`npm run dev` and `consilium-dev`) uses port 4338 and `~/.consilium-dev`, so it never touches the installed Consilium nor your conversations. Raise `CONSILIUM_VERSION` in `packages/core/src/index.ts` for each release: tools only update a plugin whose version changed.
 
 Conventions for contributors and agents are in `AGENTS.md`.

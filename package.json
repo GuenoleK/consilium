@@ -6,7 +6,8 @@
   "workspaces": ["packages/*"],
   "bin": {"consilium": "packages/mcp/dist/cli.js"},
   "scripts": {
-    "dev": "concurrently -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
+    "dev": "node packages/plugin/dev.mjs",
+    "dev:watch": "concurrently -n server,web -c yellow,cyan \"npm:dev:server\" \"npm:dev:web\"",
     "dev:server": "npm run dev -w @consilium/server",
     "dev:web": "npm run dev -w @consilium/web",
     "dev:mcp": "npm run dev -w @consilium/mcp",
@@ -14,6 +15,8 @@
     "remote:cloudflare": "npm run build -w @consilium/server && concurrently -n gateway,tunnel -c magenta,green \"npm:remote:gateway\" \"cloudflared tunnel --url http://127.0.0.1:8484 --no-autoupdate\"",
     "remote:temporary-app": "concurrently -n server,web,gateway -c yellow,cyan,green \"npm:dev:server\" \"npm:dev:web\" \"npm:remote:gateway\"",
     "build": "npm run build -w @consilium/core && npm run build -w @consilium/server && npm run build -w @consilium/mcp && npm run build -w @consilium/web",
+    "plugin": "npm run build && npm run assemble -w @consilium/plugin",
+    "plugin:dev": "npm run build && npm run assemble -w @consilium/plugin -- --dev",
     "typecheck": "npm run build -w @consilium/core && npm run typecheck --workspaces --if-present",
     "test": "npm run build -w @consilium/core && npm run test --workspaces --if-present",
     "start": "node packages/server/dist/index.js",
