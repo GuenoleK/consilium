@@ -1,6 +1,7 @@
 import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
 import type { Agent, Message } from "@consilium/core";
 import { useTranslation } from "../../../../i18n";
+import { useThinkingAgents } from "./useThinkingAgents";
 import { AgentTypingIndicator } from "../AgentTypingIndicator/AgentTypingIndicator";
 import { formatMessageDayLabel, localDayKey } from "./groupMessageDates";
 import { MessageItem } from "./MessageItem";
@@ -63,7 +64,12 @@ const copyRichText = async (element: HTMLElement, fallback: string) => {
 
 type CopyFeedback = { messageId: string; status: "copied" | "failed" };
 
+const RECENT_MS = 15_000;
+type Arrival = "born" | "arriving";
+
 export const MessageList = memo(function MessageList({
+  topicId,
+  ready,
   messages,
   typingAgents,
   hasMoreBefore,
@@ -74,6 +80,8 @@ export const MessageList = memo(function MessageList({
   onReply,
   onOpenTopic,
 }: {
+  topicId?: string;
+  ready: boolean;
   messages: Message[];
   typingAgents: Agent[];
   hasMoreBefore: boolean;
@@ -99,21 +107,25 @@ export const MessageList = memo(function MessageList({
   const [copyFeedback, setCopyFeedback] = useState<CopyFeedback>();
   const [highlightedMessageId, setHighlightedMessageId] = useState<string>();
   const [pendingReplyTargetId, setPendingReplyTargetId] = useState<string>();
-  let enteringMessageId: string | undefined;
+  const [arrivals, setArrivals] = useState<Record<string, Arrival>>({});
+  const { thinking, answer } = useThinkingAgents(typingAgents, topicId);
 
   useEffect(() => () => {
     if (copyFeedbackTimerRef.current) window.clearTimeout(copyFeedbackTimerRef.current);
     if (replyTargetHighlightTimerRef.current) window.clearTimeout(replyTargetHighlightTimerRef.current);
   }, []);
 
-  if (initializedRef.current && !isPrependingRef.current && document.visibilityState === "visible") {
-    for (let index = messages.length - 1; index >= 0; index -= 1) {
-      if (!knownMessageIdsRef.current.has(messages[index].id)) {
-        enteringMessageId = messages[index].id;
-        break;
-      }
-    }
-  }
+  // Runs before paint: the thinking row leaves in the frame where its answer appears.
+  useLayoutEffect(() => {
+    if (!ready || !initializedRef.current || isPrependingRef.current || document.visibilityState !== "visible") return;
+    const next = messages.filter((message) => !knownMessageIdsRef.current.has(message.id) && Date.now() - Date.parse(message.createdAt) < RECENT_MS);
+    if (!next.length) return;
+    const answering = thinking.filter(({ agent }) => next.some((message) => message.authorId === agent.id)).map(({ agent }) => agent.id);
+    setArrivals((current) => ({ ...current, ...Object.fromEntries(next.map((message) => [message.id, answering.includes(message.authorId) ? "born" : "arriving"])) }));
+    if (answering.length) answer(answering);
+    // Only a change of messages can bring an arrival.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [messages]);
 
   useLayoutEffect(() => {
     const list = listRef.current;
@@ -130,7 +142,16 @@ export const MessageList = memo(function MessageList({
   useLayoutEffect(() => {
     const list = listRef.current;
     if (list && shouldFollowRef.current && !prependScrollPositionRef.current) list.scrollTop = list.scrollHeight;
-  }, [typingAgents]);
+  }, [thinking.length]);
+
+  // A decision or a longer draft takes room from the thread: keep its end in view.
+  useEffect(() => {
+    const list = listRef.current;
+    if (!list) return;
+    const observer = new ResizeObserver(() => { if (shouldFollowRef.current) list.scrollTop = list.scrollHeight; });
+    observer.observe(list);
+    return () => observer.disconnect();
+  }, []);
 
   const loadOlder = useCallback(() => {
     const list = listRef.current;
@@ -236,7 +257,7 @@ export const MessageList = memo(function MessageList({
         {showDaySeparator && <div className="message-list__day"><span>{formatMessageDayLabel(message.createdAt, nowDate, locale, dayLabels)}</span></div>}
         <MessageItem
           message={message}
-          entering={message.id === enteringMessageId}
+          arrival={arrivals[message.id]}
           highlighted={message.id === highlightedMessageId}
           copyStatus={copyFeedback?.messageId === message.id ? copyFeedback.status : undefined}
           setArticleRef={setArticleRef}
@@ -248,9 +269,7 @@ export const MessageList = memo(function MessageList({
         />
       </div>;
     })}
-    <AgentTypingIndicator agents={typingAgents} onHeightSettled={() => {
-      const list = listRef.current;
-      if (list && shouldFollowRef.current) list.scrollTop = list.scrollHeight;
-    }} />
+    <AgentTypingIndicator thinking={thinking} />
+    {ready && !messages.length && !thinking.length && <div className="message-list__empty"><strong>{t("messageList.empty.title")}</strong><p>{t("messageList.empty.text")}</p></div>}
   </div>;
 });

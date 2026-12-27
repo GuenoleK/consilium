@@ -1,6 +1,7 @@
 import type { Agent } from "@consilium/core";
 import { useTranslation } from "../../../../../../i18n";
 import { Icon } from "../../../../../../shared/components/Icon/Icon";
+import { AgentToken } from "../../../AgentToken/AgentToken";
 import "./MentionSuggestions.scss";
 
 export type MentionSuggestion =
@@ -12,8 +13,6 @@ interface MentionSuggestionsProps {
   activeIndex: number;
   onSelect: (suggestion: MentionSuggestion) => void;
 }
-
-const initials = (name: string) => name.slice(0, 2).toUpperCase();
 
 export function MentionSuggestions({ suggestions, activeIndex, onSelect }: MentionSuggestionsProps) {
   const { t } = useTranslation();
@@ -33,9 +32,8 @@ export function MentionSuggestions({ suggestions, activeIndex, onSelect }: Menti
         <span className="mention-suggestions__avatar mention-suggestions__avatar--all"><Icon name="group" /></span>
         <span className="mention-suggestions__identity"><strong>{t("mentionSuggestions.all.name")}</strong><small>@all · {t("mentionSuggestions.all.description")}</small></span>
       </> : <>
-        <span className="mention-suggestions__avatar">{initials(suggestion.agent.name)}</span>
+        <span className="mention-suggestions__avatar mention-suggestions__avatar--agent"><AgentToken id={suggestion.agent.id} name={suggestion.agent.name} /></span>
         <span className="mention-suggestions__identity"><strong>{suggestion.agent.name}</strong><small>@{suggestion.agent.id} · {suggestion.agent.model || t("common.unknownModel")}</small></span>
-        <i className={`mention-suggestions__status mention-suggestions__status--${suggestion.agent.status}`} />
       </>}
     </button>)}
   </div>;

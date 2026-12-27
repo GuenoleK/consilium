@@ -1,22 +1,17 @@
 import type { Agent } from "@consilium/core";
 import { useTranslation } from "../../../../i18n";
+import { AgentToken } from "../AgentToken/AgentToken";
+import { ElapsedTime } from "../TableStage/ElapsedTime";
+import { ThinkingDots } from "./ThinkingDots";
 
-interface AgentTypingIndicatorItemProps {
-  agent: Agent;
-  color: "blue" | "purple";
-  leaving: boolean;
-  onExit: (agentId: string) => void;
-}
-
-export function AgentTypingIndicatorItem({ agent, color, leaving, onExit }: AgentTypingIndicatorItemProps) {
+/** Same layout as a message, so that the answer appears exactly where the dots are. */
+export function AgentTypingIndicatorItem({ agent, since }: { agent: Agent; since: number }) {
   const { t } = useTranslation();
-  return <article className={`agent-typing-indicator__item${leaving ? " agent-typing-indicator__item--leaving" : ""}`} role="status" onAnimationEnd={(event) => { if (leaving && event.currentTarget === event.target) onExit(agent.id); }}>
-    <span className={`agent-typing-indicator__avatar agent-typing-indicator__avatar--${color}`} aria-hidden="true">{agent.name.slice(0, 2).toUpperCase()}</span>
-    <div className="agent-typing-indicator__content">
-      <header><strong>{agent.name}</strong><small>{t("agentTypingIndicator.status")}</small></header>
-      <span className="agent-typing-indicator__bubble" aria-label={t("agentTypingIndicator.typing", { name: agent.name })}>
-        <i /><i /><i />
-      </span>
+  return <article className="message-list__message agent-typing-indicator__item">
+    <div className="message-list__avatar"><AgentToken id={agent.id} name={agent.name} /></div>
+    <div className="message-list__content">
+      <header><strong>{agent.name}</strong><span>{t("agentTypingIndicator.since")} <ElapsedTime since={since} /></span></header>
+      <ThinkingDots />
     </div>
   </article>;
 }

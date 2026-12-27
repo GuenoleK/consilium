@@ -1,22 +1,25 @@
 import { useEffect, useState } from "react";
-import type { MessageSearchResult, Topic } from "@consilium/core";
+import type { Agent, MessageSearchResult, Topic } from "@consilium/core";
 import { api } from "../../../../core/api";
 import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
+import { AgentToken } from "../AgentToken/AgentToken";
 import "./TopicList.scss";
 
 interface TopicListProps {
   topics: Topic[];
+  agents: Agent[];
   activeId?: string;
   unreadTopicIds: Set<string>;
   onSelect: (id: string) => void;
   onSelectSearchResult: (topicId: string, messageId: string) => void;
   onCreate: () => void;
+  onOpenSettings: () => void;
   onMobileClose?: () => void;
 }
 
-export function TopicList({ topics, activeId, unreadTopicIds, onSelect, onSelectSearchResult, onCreate, onMobileClose }: TopicListProps) {
+export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, onSelectSearchResult, onCreate, onOpenSettings, onMobileClose }: TopicListProps) {
   const { t } = useTranslation();
   const displayName = useAuthorName();
   const [query, setQuery] = useState("");
@@ -61,8 +64,7 @@ export function TopicList({ topics, activeId, unreadTopicIds, onSelect, onSelect
   }, [trimmedQuery]);
 
   return <aside className="topic-list">
-    <div className="topic-list__brand"><span className="topic-list__crest">C</span><div><strong>Consilium</strong><small>{t("topicList.brand.tagline")}</small></div><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
-    <button className="topic-list__create" onClick={onCreate}><Icon name="add" />{t("topicList.create")}</button>
+    <div className="topic-list__brand"><svg className="topic-list__crest" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8" /><circle cx="15" cy="2.8" r="2.8" /><circle cx="26.6" cy="11.2" r="2.8" /><circle cx="22.2" cy="24.9" r="2.8" /><circle cx="7.8" cy="24.9" r="2.8" /><circle cx="3.4" cy="11.2" r="2.8" /></svg><strong>Consilium</strong><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
     <div className="topic-list__search">
       <Icon name="search" />
       <input
@@ -74,14 +76,15 @@ export function TopicList({ topics, activeId, unreadTopicIds, onSelect, onSelect
       />
       {query && <button type="button" onClick={() => setQuery("")} aria-label={t("topicList.search.clear")}><Icon name="close" /></button>}
     </div>
-    <div className="topic-list__heading"><span>{t("topicList.heading")}</span><span className="topic-list__count">{filteredTopics.length}</span></div>
+    <button className="topic-list__create" onClick={onCreate}><Icon name="add" />{t("topicList.create")}</button>
     <nav className="topic-list__items" aria-label={t("topicList.navigation")}>
       {filteredTopics.map((topic) => {
-        const unread = unreadTopicIds.has(topic.id);
-        return <button key={topic.id} className={`topic-list__item${topic.id === activeId ? " topic-list__item--active" : ""}`} onClick={() => onSelect(topic.id)} aria-label={unread ? t("topicList.itemUnread", { title: topic.title }) : topic.title}>
-          <span className="topic-list__item-icon"><Icon name="forum" filled={topic.id === activeId} /></span>
-          <span className="topic-list__item-copy"><strong>{topic.title}</strong><small>{t("common.messageCount", { count: topic.messageCount })}</small></span>
-          {unread && <span className="topic-list__unread" aria-hidden="true" />}
+        const unread = topic.id !== activeId && unreadTopicIds.has(topic.id);
+        const thinking = agents.filter((agent) => agent.status === "working" && agent.activeTopicId === topic.id);
+        return <button key={topic.id} className={`topic-list__item${topic.id === activeId ? " topic-list__item--active" : ""}`} onClick={() => onSelect(topic.id)} aria-current={topic.id === activeId ? "page" : undefined} aria-label={unread ? t("topicList.itemUnread", { title: topic.title }) : topic.title}>
+          <span className="topic-list__item-title">{topic.title}</span>
+          {thinking.slice(0, 3).map((agent) => <span key={agent.id} className="topic-list__thinking" title={t("topicList.thinking", { name: agent.name })}><AgentToken id={agent.id} name={agent.name} mood="thinking" /></span>)}
+          {unread && <span className="topic-list__unread" aria-hidden="true">{t("topicList.unread")}</span>}
         </button>;
       })}
       {trimmedQuery && !filteredTopics.length && trimmedQuery.length < 2 && <p className="topic-list__empty">{t("topicList.search.noResults")}</p>}
@@ -100,5 +103,6 @@ export function TopicList({ topics, activeId, unreadTopicIds, onSelect, onSelect
         </button>)}
       </div>}
     </nav>
+    <button className="topic-list__settings" type="button" onClick={onOpenSettings}><Icon name="settings" />{t("topicList.settings")}</button>
   </aside>;
 }

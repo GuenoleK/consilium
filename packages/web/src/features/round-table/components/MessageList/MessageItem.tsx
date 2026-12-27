@@ -1,11 +1,14 @@
 import { memo } from "react";
 import type { Message } from "@consilium/core";
-import { api } from "../../../../core/api";
+import { api, HUMAN_MENTION } from "../../../../core/api";
 import { useTranslation, type Translate } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { RichText } from "../../../../shared/components/RichText/RichText";
 import { useAuthorName } from "../../../../shared/hooks/useAuthorName";
 import { formatFileSize } from "../../../../shared/utils/formatFileSize";
+import { AgentToken } from "../AgentToken/AgentToken";
+import { HUMAN_ID } from "../AgentToken/agentIdentity";
+import { ThinkingDots } from "../AgentTypingIndicator/ThinkingDots";
 import { MediaGallery } from "./MediaGallery";
 
 const formatTime = (value: string, locale: string) =>
@@ -29,7 +32,8 @@ const renderAttachment = (attachment: Message["attachments"][number], t: Transla
 
 export interface MessageItemProps {
   message: Message;
-  entering: boolean;
+  /** `born`: takes the place of the thinking dots. */
+  arrival?: "born" | "arriving";
   highlighted: boolean;
   copyStatus?: "copied" | "failed";
   setArticleRef: (messageId: string, element: HTMLElement | null) => void;
@@ -42,7 +46,7 @@ export interface MessageItemProps {
 
 export const MessageItem = memo(function MessageItem({
   message,
-  entering,
+  arrival,
   highlighted,
   copyStatus,
   setArticleRef,
@@ -57,16 +61,16 @@ export const MessageItem = memo(function MessageItem({
   const authorDisplay = displayName(message);
 
   return <article
-    className={`message-list__message message-list__message--${message.authorKind}${entering ? " message-list__message--entering" : ""}${highlighted ? " message-list__message--highlighted" : ""}`}
+    className={`message-list__message message-list__message--${message.authorKind}${arrival ? ` message-list__message--${arrival}` : ""}${highlighted ? " message-list__message--highlighted" : ""}`}
     ref={(element) => setArticleRef(message.id, element)}
     tabIndex={-1}
   >
-    <div className="message-list__avatar">{authorDisplay.slice(0, 2).toUpperCase()}</div>
+    <div className="message-list__avatar"><AgentToken id={message.authorKind === "human" ? HUMAN_ID : message.authorId} name={authorDisplay} /></div>
     <div className="message-list__content">
       <header>
         <strong>{authorDisplay}</strong>
         <span>{formatTime(message.createdAt, locale)}</span>
-        {message.authorKind === "agent" && <em>{t("messageList.agentBadge")}</em>}
+        {message.authorKind === "agent" && message.mentions.includes(HUMAN_MENTION) && <em>{t("messageList.toYou")}</em>}
       </header>
       {message.replyTo && <button
         className="message-list__reply"
@@ -86,12 +90,12 @@ export const MessageItem = memo(function MessageItem({
             .map((attachment) => <div key={attachment.id}>{renderAttachment(attachment, t, locale)}</div>)}
         </div>
       </>}
-      {message.body && <div
+      {message.body && <div className="message-list__text">{arrival === "born" && <ThinkingDots leaving />}<div
         ref={(element) => setBodyRef(message.id, element)}
         className="message-list__body"
       >
         <RichText topicReferences={message.topicMentions} onTopicReference={onOpenTopic}>{message.body}</RichText>
-      </div>}
+      </div></div>}
       <div className="message-list__actions">
         <button
           className="message-list__action message-list__reply-action"

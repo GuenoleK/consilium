@@ -4,6 +4,8 @@ import type { NotificationPermissionState } from "../../../notifications/useSyst
 import { NotificationToggle } from "../../../notifications/components/NotificationToggle/NotificationToggle";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { Select, type SelectOption } from "../../../../shared/components/Select/Select";
+import { Switch } from "../../../../shared/components/Switch/Switch";
+import { useMotionPreference } from "../../../../shared/hooks/useMotionPreference";
 import { useSpinCycle } from "../../../../shared/hooks/useSpinCycle";
 import "./SettingsDialog.scss";
 
@@ -26,6 +28,7 @@ const notificationStatus = (permission: NotificationPermissionState, t: Translat
 
 export function SettingsDialog({ open, onClose, notificationPermission, notificationsEnabled, onToggleNotifications, onSync }: SettingsDialogProps) {
   const { t, preference, setPreference } = useTranslation();
+  const { calm, setCalm } = useMotionPreference();
   const { spinning: syncing, runSpinCycle } = useSpinCycle();
   const languageOptions: SelectOption<LanguagePreference>[] = [
     { value: "auto", label: t("settingsDialog.language.auto") },
@@ -96,6 +99,11 @@ export function SettingsDialog({ open, onClose, notificationPermission, notifica
         <section className="settings-dialog__row">
           <div className="settings-dialog__row-copy"><strong id="settings-language-title">{t("settingsDialog.language.title")}</strong><p>{t("settingsDialog.language.description")}</p></div>
           <Select value={preference} options={languageOptions} onChange={setPreference} labelledBy="settings-language-title" />
+        </section>
+
+        <section className="settings-dialog__row">
+          <div className="settings-dialog__row-copy"><strong id="settings-motion-title">{t("settingsDialog.motion.title")}</strong><p>{t("settingsDialog.motion.description")}</p></div>
+          <Switch checked={!calm} onChange={(animated) => setCalm(!animated)} labelledBy="settings-motion-title" />
         </section>
 
         <section className="settings-dialog__row">

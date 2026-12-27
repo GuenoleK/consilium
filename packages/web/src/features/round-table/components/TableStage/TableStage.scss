@@ -1,0 +1,80 @@
+.table-stage {
+  position: relative; flex: 0 0 auto; margin: 0 auto; transition: width .55s var(--cs-ease-out), height .55s var(--cs-ease-out);
+  &__table, &__trails { position: absolute; inset: 0; display: block; pointer-events: none; }
+  &__trails { z-index: 3; overflow: visible; }
+  &__trail circle { opacity: 0; }
+  &__rim, &__felt { transition: x .55s var(--cs-ease-out), y .55s var(--cs-ease-out), width .55s var(--cs-ease-out), height .55s var(--cs-ease-out), rx .55s var(--cs-ease-out), fill .3s; }
+  &__rim { fill: var(--cs-color-rim); }
+  &__felt { fill: var(--cs-color-felt); }
+  &__gauge { fill: none; stroke: var(--cs-color-mint); stroke-width: 5; stroke-linecap: round; transition: stroke-dasharray .8s var(--cs-ease-out), stroke .3s, opacity .3s; &--failed { stroke: #7d9a8e; } }
+
+  &__center {
+    position: absolute; z-index: 1; display: flex; flex-direction: column; align-items: center; justify-content: center; gap: 5px; width: 148px; height: 148px; color: #fff; text-align: center; pointer-events: none;
+    strong { display: -webkit-box; overflow: hidden; font-size: 16px; line-height: 1.25; text-wrap: balance; overflow-wrap: anywhere; -webkit-box-orient: vertical; -webkit-line-clamp: 4; }
+    span { color: var(--cs-color-felt-text); font-size: 14px; line-height: 1.35; }
+  }
+
+  &__seat { position: absolute; z-index: 2; top: 0; left: 0; width: 0; height: 0; transition: transform .56s var(--cs-ease-out); }
+  &__person { transition: transform .3s var(--cs-ease-out); }
+  /* One curve, played one way to sit down and the other way to leave. */
+  &__seat--arriving &__person { animation: table-stage-move .56s var(--cs-ease-out) both; }
+  &__seat--leaving &__person { animation: table-stage-move .56s cubic-bezier(.8, 0, .8, .2) reverse both; }
+  &__seat--cited &__person { transform: translate(calc(var(--out-x) * -8px), calc(var(--out-y) * -8px)); }
+
+  &__token {
+    position: absolute; top: -29px; left: -29px; display: block; width: 58px; height: 58px; padding: 5px; border: 0; border-radius: 50%; background: transparent; color: inherit;
+    &:focus-visible { outline: 3px solid var(--cs-color-text); outline-offset: 0; }
+  }
+  button#{&}__token { cursor: pointer; .agent-token { transition: transform .18s var(--cs-ease-out); } &:hover .agent-token { transform: scale(1.06); } }
+  &__label {
+    position: absolute; top: 28px; left: calc(var(--out-x) * 12px - 55px); width: 110px; line-height: 1.25; text-align: center; pointer-events: none; animation: table-stage-label .3s ease-out .3s both;
+    strong, small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+    strong { font-size: 14px; }
+    small { color: var(--cs-color-text-muted); font-size: 13px; }
+  }
+  &__seat--top &__label { top: auto; bottom: 28px; }
+  &__chair {
+    position: absolute; top: -24px; left: -24px; display: grid; place-items: center; width: 48px; height: 48px; border: 2px dashed #4f6b60; border-radius: 50%; background: transparent; color: var(--cs-color-accent); transition: background .2s;
+    &:hover:not(:disabled), &[aria-expanded="true"] { background: var(--cs-color-surface-warm); }
+    &:focus-visible { outline: 3px solid var(--cs-color-text); outline-offset: 2px; }
+    &:disabled { opacity: .5; }
+    .icon { font-size: 22px; }
+  }
+
+  &__bubble {
+    position: absolute; z-index: 4; top: -32px; left: 6px; width: 48px; height: 34px; overflow: visible; transform-origin: 4px 32px; pointer-events: none; animation: table-stage-bubble .43s var(--cs-ease-out) both;
+    path { fill: #fff; }
+    circle { fill: var(--cs-color-text); animation: agent-token-wave 1.15s ease-in-out infinite; }
+    circle:nth-of-type(2) { animation-delay: .16s; }
+    circle:nth-of-type(3) { animation-delay: .32s; }
+  }
+
+  &__menu {
+    position: absolute; z-index: 8; display: grid; gap: 2px; width: 224px; max-height: 280px; padding: 8px; overflow-y: auto; border-radius: 16px; background: var(--cs-color-surface); box-shadow: 0 12px 34px rgba(20, 33, 29, .2); animation: table-stage-pop .2s var(--cs-ease-out);
+    button { display: flex; align-items: center; gap: 12px; min-width: 0; min-height: 44px; padding: 0 10px; border: 0; border-radius: 10px; background: transparent; color: inherit; font-weight: 600; text-align: left; &:hover, &:focus-visible { background: var(--cs-color-surface-soft); outline: 0; } &:disabled { opacity: .6; } .icon { color: var(--cs-color-text-muted); font-size: 20px; } }
+    p { margin: 8px 10px; color: var(--cs-color-text-muted); }
+  }
+  &__menu-token { flex: 0 0 32px; height: 32px; }
+  &__menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+
+  &--rail &__label, &--arc &__label { display: none; }
+  &--rail &__chair { top: -20px; left: -20px; width: 40px; height: 40px; background: var(--cs-color-panel); &:hover:not(:disabled) { background: var(--cs-color-surface-warm); } }
+  &--arc { width: 100%; margin: 0; &::after { position: absolute; top: 100%; right: 0; left: 0; height: 22px; border-radius: 22px 22px 0 0; background: var(--cs-color-surface); content: ""; } }
+  &--arc &__center { top: 76px; right: 78px; left: 78px; width: auto; height: auto; gap: 1px; strong { font-size: 15px; -webkit-line-clamp: 1; } }
+  &--arc &__chair { background: var(--cs-color-panel); }
+  &--compact &__label small { display: none; }
+  &--compact &__label strong { font-size: 12px; }
+  &--compact &__label { left: calc(var(--out-x) * 12px - 36px); width: 72px; }
+  &--compact &__token { padding: 10px; }
+  &--unreachable &__rim { fill: #5b6f67; }
+  &--unreachable &__felt { fill: #6b7f77; }
+}
+
+@keyframes table-stage-move { from { opacity: 0; transform: translate(calc(var(--out-x) * 44px), calc(var(--out-y) * 44px)); } to { opacity: 1; transform: none; } }
+@keyframes table-stage-bubble { from { opacity: 0; transform: scale(.4); } 45%, 85% { opacity: 1; transform: none; } to { opacity: 0; transform: none; } }
+@keyframes table-stage-label { from { opacity: 0; } to { opacity: 1; } }
+@keyframes table-stage-pop { from { opacity: 0; transform: scale(.96); } to { opacity: 1; transform: none; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .table-stage, .table-stage * { animation: none !important; transition: none !important; }
+}

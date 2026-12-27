@@ -1,25 +1,21 @@
 .authorization-bubble {
-  display: grid; gap: 8px; max-width: 780px; margin: 10px auto 0; padding: 0 clamp(20px, 5vw, 70px); pointer-events: none;
-  &__request { display: grid; grid-template-columns: auto minmax(0, 1fr) auto; align-items: center; gap: 11px; padding: 11px 12px; border: 1px solid #ddc19f; border-radius: 15px; background: rgba(255, 250, 243, .98); box-shadow: 0 10px 24px rgba(100, 67, 43, .11); pointer-events: auto; }
-  &__icon { display: grid; place-items: center; width: 34px; height: 34px; border-radius: 11px; background: var(--cs-color-accent-soft); color: var(--cs-color-accent-strong); .icon { font-size: 19px; } }
-  &__content { min-width: 0; }
-  &__content > p:first-child { display: flex; align-items: center; gap: 6px; margin: 0 0 3px; color: var(--cs-color-accent-strong); font-size: 9px; line-height: 1.2; letter-spacing: .05em; text-transform: uppercase; }
-  &__content > p:first-child span { color: var(--cs-color-text-muted); font-weight: 700; }
-  h2 { overflow: hidden; margin: 0; color: var(--cs-color-text); font: 700 12px/1.25 var(--cs-font-heading); text-overflow: ellipsis; white-space: nowrap; }
-  &__details { margin: 3px 0 0; color: var(--cs-color-text-muted); font-size: 10px; line-height: 1.35; }
-  &__actions { display: flex; align-items: center; gap: 6px; }
-  &__actions button { min-height: 30px; padding: 0 10px; border-radius: 9px; font-size: 10px; font-weight: 700; }
-  &__reject { border: 1px solid var(--cs-color-border); background: transparent; color: var(--cs-color-text-muted); }
-  &__approve { display: flex; align-items: center; justify-content: center; gap: 3px; border: 1px solid var(--cs-color-green); background: var(--cs-color-green); color: white; .icon { font-size: 15px; } }
-  button:disabled { cursor: wait; opacity: .62; }
-}
-@media (max-width: 720px) {
-  .authorization-bubble {
-    margin-top: 6px; padding: 0 10px;
-    &__request { grid-template-columns: auto minmax(0, 1fr); gap: 9px; padding: 10px; border-radius: 13px; }
-    &__icon { width: 31px; height: 31px; }
-    h2 { font-size: 11px; }
-    &__details { font-size: 9px; }
-    &__actions { grid-column: 1 / -1; justify-content: flex-end; padding-top: 1px; }
+  display: grid; gap: 8px;
+  &__request {
+    display: grid; gap: 14px; padding: 18px 20px 20px; border-radius: 6px 6px 22px 22px; background: var(--cs-color-attention); color: var(--cs-color-text); animation: authorization-bubble-arrive .4s var(--cs-ease-out);
+    &--leaving { opacity: 0; transition: opacity .32s; }
   }
+  &__content { min-width: 0; overflow-wrap: anywhere; }
+  h2 { margin: 0; font: 700 17px/1.3 var(--cs-font-heading); }
+  p { max-height: 140px; margin: 5px 0 0; overflow-y: auto; font-size: 15px; line-height: 1.45; }
+  small { display: block; margin-top: 6px; font-size: 13px; }
+  &__actions { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px; }
+  &__actions button, &__answer { min-height: 46px; padding: 0 16px; border: 2px solid var(--cs-color-text); border-radius: 13px; font-size: 15px; font-weight: 700; }
+  &__actions button:focus-visible { outline: 3px solid var(--cs-color-text); outline-offset: 2px; }
+  &__actions button:active { transform: scale(.98); }
+  &__reject, &__answer--rejected { background: transparent; color: var(--cs-color-text); }
+  &__approve, &__answer--approved { background: var(--cs-color-text); color: #fff; }
+  &__answer { display: flex; align-items: center; justify-content: center; animation: authorization-bubble-answer .25s ease-out; }
 }
+@keyframes authorization-bubble-arrive { from { opacity: 0; transform: translateY(12px); } to { opacity: 1; transform: none; } }
+@keyframes authorization-bubble-answer { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .authorization-bubble * { animation: none !important; transition: none !important; } }
