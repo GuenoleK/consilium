@@ -54,6 +54,7 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
     const response = await app.request(`http://consilium.test/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as T };
   };
+  const setEffort = async (effort: string | null, agentId = "plugin") => (await app.request(`http://consilium.test/api/conversations/agents/${agentId}`, { method: "PATCH", body: JSON.stringify({ effort }) })).status;
   const topic = (await call<Topic>("/topics", { title: "Release" })).body;
   const seat = (agentId = "plugin") => call<Topic>("/conversations", { topicId: topic.id, tool: "claude", conversationId: conversation.id, agentId, name: "Plugin" });
   const create = (values: object = {}) => call<Topic>("/conversations/new", { topicId: topic.id, tool: "claude", agentId: "plugin", name: "Plugin", cwd: directory, model: "opus", effort: "max", ...values });
@@ -67,7 +68,7 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
     assert.fail("Condition not reached");
   };
   const agent = async () => (await store.listAgents()).find(({ id }) => id === "plugin") as Agent;
-  return { store, file, call, topic, seat, create, say, messages, until, agent, prompts, conversation };
+  return { store, file, call, topic, seat, create, setEffort, say, messages, until, agent, prompts, conversation };
 };
 
 test("a seated conversation answers the user, then rests", async (context) => {
@@ -223,6 +224,27 @@ test("a new agent gets its conversation with the first message, then goes on wit
   assert.equal(asked[0].model, "opus");
   assert.equal(asked[0].effort, "max");
   assert.equal(opened, 1);
+});
+
+test("the reasoning level of a seated conversation can change, and counts from its next answer", async (context) => {
+  const asked: Array<string | undefined> = [];
+  const { store, seat, create, setEffort, say, until, agent } = await setUp(context, { ask: async ({ effort }) => { asked.push(effort); return "ok"; } });
+  await seat();
+  assert.equal(await setEffort("max"), 404);
+  assert.equal(await setEffort("high"), 200);
+  await say("@plugin one");
+  await until(() => asked.length === 1);
+  await until(async () => (await agent()).status === "listening");
+  assert.equal(await setEffort(null), 200);
+  await say("@plugin two");
+  await until(() => asked.length === 2);
+  assert.deepEqual(asked, ["high", undefined]);
+
+  await create({ agentId: "fresh", effort: undefined });
+  assert.equal(await setEffort("max", "fresh"), 200);
+  assert.equal((await store.getAgent("fresh"))?.conversation?.effort, "max");
+  await store.registerAgent({ id: "codex", name: "Codex", status: "online" });
+  assert.equal(await setEffort(null, "codex"), 404);
 });
 
 test("a new agent needs an installed tool, a real folder, a listed model and a free name", async (context) => {

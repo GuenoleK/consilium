@@ -27,6 +27,8 @@ export const en = {
     offline: "Disconnected",
   },
 
+  reasoning: { label: "Reasoning", default: "Default level", low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", ultra: "Ultra" },
+
   taskStatus: {
     pending: "Available",
     claimed: "Claimed",
@@ -144,7 +146,12 @@ export const en = {
       unreachable: "Table out of reach",
     },
     invite: { label: "Invite an agent to this table", empty: "All your agents are seated.", newAgent: "New agent…", conversation: "Call a conversation…" },
-    menu: { talk: "Talk to this agent", remove: "Remove from the table", disconnect: "Disconnect", delete: "Delete the agent" },
+    menu: { talk: "Talk to this agent", effort: "Reasoning: {level}", remove: "Remove from the table", disconnect: "Disconnect", delete: "Delete the agent" },
+    effort: {
+      loading: "Looking for the levels…",
+      none: "This model has no reasoning level to choose.",
+      error: { load: "The levels could not be read. Try again.", save: "The level could not be changed. Try again." },
+    },
   },
 
   agentPanel: {
@@ -245,7 +252,6 @@ export const en = {
       path: "Path of the folder",
       placeholder: "Full path of the folder",
     },
-    effort: { label: "Reasoning", default: "Default level", low: "Low", medium: "Medium", high: "High", xhigh: "Very high", max: "Maximum", ultra: "Ultra" },
     model: { label: "Model", default: "Default model", defaultOnly: "{tool} answers with its default model." },
     name: "Name at the table",
     mention: "Write to it with {mention}. Its conversation starts with your first message, on your {tool} plan.",

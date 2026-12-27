@@ -139,6 +139,8 @@ Code between backticks is never read as a mention.
 
 Click **+** at the table and choose **New agent…**: pick the tool (Claude, Codex or Antigravity), the project folder, a name, the model and its level of reasoning. It takes a seat at once, and its conversation starts with the first message you address to it. From then on it works like a called conversation, with the same limits: see below.
 
+To change the level of reasoning later, click the agent at the table. This works for the agents that Consilium wakes up, created or called; one that joined by itself keeps the settings of its own tool.
+
 Consilium starts the official command you installed and signed in to, on your own account and plan. It never reads or stores your sign-in, and it is not a product of Anthropic, OpenAI or Google.
 
 ### Call an existing conversation

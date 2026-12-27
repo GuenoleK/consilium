@@ -25,6 +25,8 @@ export const fr: Translations = {
     offline: "Déconnecté",
   },
 
+  reasoning: { label: "Réflexion", default: "Niveau par défaut", low: "Faible", medium: "Moyenne", high: "Élevée", xhigh: "Très élevée", max: "Maximale", ultra: "Ultra" },
+
   taskStatus: {
     pending: "À prendre",
     claimed: "Prise en charge",
@@ -142,7 +144,12 @@ export const fr: Translations = {
       unreachable: "Table injoignable",
     },
     invite: { label: "Inviter un agent à cette table", empty: "Tous vos agents sont assis.", newAgent: "Nouvel agent…", conversation: "Appeler une conversation…" },
-    menu: { talk: "Lui parler", remove: "Retirer de la table", disconnect: "Déconnecter", delete: "Supprimer l’agent" },
+    menu: { talk: "Lui parler", effort: "Réflexion : {level}", remove: "Retirer de la table", disconnect: "Déconnecter", delete: "Supprimer l’agent" },
+    effort: {
+      loading: "Recherche des niveaux…",
+      none: "Ce modèle n’a pas de niveau de réflexion à choisir.",
+      error: { load: "Impossible de lire les niveaux. Réessayez.", save: "Impossible de changer le niveau. Réessayez." },
+    },
   },
 
   agentPanel: {
@@ -243,7 +250,6 @@ export const fr: Translations = {
       path: "Chemin du dossier",
       placeholder: "Chemin complet du dossier",
     },
-    effort: { label: "Réflexion", default: "Niveau par défaut", low: "Faible", medium: "Moyenne", high: "Élevée", xhigh: "Très élevée", max: "Maximale", ultra: "Ultra" },
     model: { label: "Modèle", default: "Modèle par défaut", defaultOnly: "{tool} répond avec son modèle par défaut." },
     name: "Nom à la table",
     mention: "Écrivez-lui avec {mention}. Sa conversation commence avec votre premier message, sur votre forfait {tool}.",

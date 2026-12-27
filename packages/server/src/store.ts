@@ -594,6 +594,16 @@ export class ConsiliumStore {
     return this.addParticipant(topicId, id);
   }
 
+  /** Without a level, the tool chooses. It counts from the next answer. */
+  async setConversationEffort(agentId: string, effort?: string) {
+    const agent = await this.getAgent(agentId);
+    if (!agent?.conversation) throw new Error("Agent conversation not found");
+    agent.conversation = { ...agent.conversation, effort };
+    await this.persist();
+    this.emit("agents");
+    return agent;
+  }
+
   /** The tool of a new agent created its conversation: it is called by its real identifier from now on. */
   async setConversationCreated(agentId: string, temporaryId: string, id: string) {
     const agent = await this.getAgent(agentId);

@@ -55,6 +55,7 @@
     p { margin: 8px 10px; color: var(--cs-color-text-muted); }
   }
   &__menu-token { flex: 0 0 32px; height: 32px; }
+  &__menu [aria-checked="true"] { justify-content: space-between; }
   &__menu-name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
   &--rail &__label, &--arc &__label { display: none; }

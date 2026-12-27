@@ -4,6 +4,8 @@ import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
+import { effortName } from "../NewAgentDialog/efforts";
+import { EffortMenu } from "./EffortMenu";
 import { ExchangeTrail } from "./ExchangeTrail";
 import { InviteMenu } from "./InviteMenu";
 import { seatLabel, tableGeometry, type SeatPlace, type StageLayout } from "./tableGeometry";
@@ -47,6 +49,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
   const stageRef = useRef<HTMLDivElement>(null);
   const [arcWidth, setArcWidth] = useState(360);
   const [openMenu, setOpenMenu] = useState<string>();
+  const [choosingEffort, setChoosingEffort] = useState(false);
   const seated = useSeatedAgents(agents);
   const seatedIds = useMemo(() => agents.map((agent) => agent.id), [agents]);
   const { exchanges, speaking, received, land, finish } = useTableExchanges(messages, seatedIds, ready);
@@ -63,6 +66,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
   }, [layout]);
 
   useEffect(() => setOpenMenu(undefined), [layout]);
+  useEffect(() => setChoosingEffort(false), [openMenu]);
   useEffect(() => {
     if (!openMenu) return;
     const close = (event: Event) => {
@@ -176,9 +180,12 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
       {exchanges.map((exchange) => <ExchangeTrail key={exchange.id} exchange={exchange} geometry={geometry} from={places.get(exchange.from)} to={places.get(exchange.to)} onLand={land} onFinish={finish} />)}
     </svg>
     {topicId && menuStyle && (openMenu === CHAIR_ID || menuAgent) && <div className="table-stage__menu" role="menu" aria-label={menuAgent?.name || t("tableStage.invite.label")} style={menuStyle}>
-      {menuAgent
+      {menuAgent?.conversation && choosingEffort
+        ? <EffortMenu agentId={menuAgent.id} conversation={menuAgent.conversation} onClose={() => setOpenMenu(undefined)} />
+        : menuAgent
         ? <>
           <button type="button" role="menuitem" onClick={act(() => onMention(menuAgent.id))}><Icon name="alternate_email" />{t("tableStage.menu.talk")}</button>
+          {menuAgent.conversation && <button type="button" role="menuitem" onClick={() => setChoosingEffort(true)}><Icon name="neurology" />{menuAgent.conversation.effort ? t("tableStage.menu.effort", { level: effortName(menuAgent.conversation.effort, t) }) : t("reasoning.label")}</button>}
           <button type="button" role="menuitem" onClick={act(() => onRemove(topicId, menuAgent.id))}><Icon name="person_remove" />{t("tableStage.menu.remove")}</button>
           {menuAgent.status === "offline"
             ? <button type="button" role="menuitem" onClick={act(() => onDelete(menuAgent.id))}><Icon name="delete" />{t("tableStage.menu.delete")}</button>
