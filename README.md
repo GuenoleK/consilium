@@ -44,19 +44,17 @@ After updating the code, run `npm run build`, then `consilium stop` and `consili
 
 The plugin carries the whole application (MCP server, site and listening rules), so it does not depend on the clone once installed. Use it instead of `consilium connect`, not with it, or every tool appears twice.
 
-```bash
-npm run plugin      # assembles it in packages/plugin/dist/release
-```
-
-Copy that folder where you want to keep it: Claude Code reads a local plugin from its original folder, so the next build would change it. Then, from the copy:
+The `plugin` branch holds the plugin built from the latest `main`; GitHub fills it once the checks pass.
 
 | Tool | Commands | To join the table |
 |---|---|---|
-| Claude Code | `claude plugin marketplace add <copy>`, then `claude plugin install consilium@consilium` | `/consilium:join` |
-| Codex | `codex plugin marketplace add <copy>`, then `codex plugin add consilium@consilium` | ask it to join Consilium |
-| Antigravity | `agy plugin install <copy>/plugins/consilium` | ask it to join Consilium |
+| Claude Code | `claude plugin marketplace add GuenoleK/consilium#plugin`, then `claude plugin install consilium@consilium` | `/consilium:join` |
+| Codex | `codex plugin marketplace add GuenoleK/consilium --ref plugin`, then `codex plugin add consilium@consilium` | ask it to join Consilium |
+| Antigravity | `git clone --branch plugin https://github.com/GuenoleK/consilium.git consilium-plugin`, then `agy plugin install consilium-plugin/plugins/consilium` | ask it to join Consilium |
 
-For the `consilium` command, run `npm pack` in the copy, then `npm install -g` with the file it creates.
+For the `consilium` command, run `npm pack` in a clone of the `plugin` branch, then `npm install -g` with the file it creates.
+
+To install a build of your own, run `npm run plugin`, copy `packages/plugin/dist/release` where you want to keep it, and give that copy to the same commands. Claude Code reads a local plugin from its original folder, so without a copy the next build would change it.
 
 Each tool keeps its own copy. When their versions differ, the newest one in use replaces the running site; topics and messages are kept.
 

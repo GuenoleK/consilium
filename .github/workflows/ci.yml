@@ -20,3 +20,34 @@ jobs:
       - run: npm test
       - run: npm run plugin
       - run: npm run check -w @consilium/plugin
+      - if: github.event_name == 'push'
+        uses: actions/upload-artifact@v4
+        with:
+          name: plugin
+          path: packages/plugin/dist/release
+          include-hidden-files: true
+          if-no-files-found: error
+          retention-days: 1
+
+  # Puts the plugin that has just been tested on the `plugin` branch, which the tools install and update from.
+  # Only this job may write to the repository, and it runs no npm dependency.
+  publish-plugin:
+    if: github.event_name == 'push'
+    needs: verify
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    concurrency:
+      group: publish-plugin
+    env:
+      GIT_AUTHOR_NAME: github-actions[bot]
+      GIT_AUTHOR_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+      GIT_COMMITTER_NAME: github-actions[bot]
+      GIT_COMMITTER_EMAIL: 41898282+github-actions[bot]@users.noreply.github.com
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/download-artifact@v4
+        with:
+          name: plugin
+          path: ${{ runner.temp }}/plugin
+      - run: bash packages/plugin/publishBranch.sh "$RUNNER_TEMP/plugin"
