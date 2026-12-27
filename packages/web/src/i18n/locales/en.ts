@@ -218,6 +218,7 @@ export const en = {
     search: "Search by title, folder or tool",
     filter: "Filter by tool",
     allTools: "All",
+    antigravityOnly: "Only the conversations of the agy command. For one of the Antigravity app, ask it there to join Consilium.",
     loading: "Looking for your conversations…",
     empty: "No other conversation on this computer.",
     noMatch: "No conversation matches your search.",

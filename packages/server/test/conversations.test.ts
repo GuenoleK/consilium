@@ -266,7 +266,7 @@ test("Codex conversations are listed without its helpers, and asked for reading 
   await assert.rejects(ask, { message: "Please sign in" });
 });
 
-test("Antigravity conversations are listed from both of its spaces, with the open ones", async (context) => {
+test("Antigravity conversations are listed from its command line only, with the open ones", async (context) => {
   const directory = await temporaryDirectory(context);
   const project = join(directory, "my project");
   await mkdir(project);
@@ -284,19 +284,21 @@ test("Antigravity conversations are listed from both of its spaces, with the ope
     if (files.archived) await writeFile(join(root, "annotations", `${id}.pbtxt`), "archived:true");
     return id;
   };
-  const open = await add("antigravity", { title: "On screen", time: "2026-12-27 16:34:33.5938932+00:00" }, { loaded: true });
+  const open = await add("antigravity-cli", { title: "On screen", time: "2026-12-27 16:34:33.5938932+00:00" }, { loaded: true });
   const free = await add("antigravity-cli", { time: "2026-12-26 10:00:00+00:00", workspace: "[]" });
-  await add("antigravity", { title: "Archived", time: "2026-12-25 10:00:00+00:00" }, { archived: true });
-  await add("antigravity", { title: "Helper", time: "2026-12-25 10:00:00+00:00", depth: 1 });
+  await add("antigravity-cli", { title: "Archived", time: "2026-12-25 10:00:00+00:00" }, { archived: true });
+  await add("antigravity-cli", { title: "Helper", time: "2026-12-25 10:00:00+00:00", depth: 1 });
+  const application = await add("antigravity", { title: "Application", time: "2026-12-27 18:00:00+00:00" });
   await add("antigravity-cli", { title: "Mention", time: "2026-12-25 10:00:00+00:00", origin: "antigravity" });
 
-  const antigravity = createAntigravityConversations({ directory, settingsDirectory: join(directory, "rules"), command: "agy" });
+  const antigravity = createAntigravityConversations({ space: join(directory, "antigravity-cli"), settingsDirectory: join(directory, "rules"), command: "agy" });
   assert.deepEqual((await antigravity.list()).map(({ id, title, cwd, open: isOpen }) => ({ id, title, cwd, open: isOpen })), [
     { id: open, title: "On screen", cwd: project, open: true },
     { id: free, title: "First request", cwd: join(directory, "antigravity-cli", "scratch"), open: false },
   ]);
   assert.equal(await antigravity.isOpen(open), true);
   assert.equal(await antigravity.isOpen(free), false);
+  await assert.rejects(antigravity.ask({ id: application, cwd: project }, "Question", new AbortController().signal), /no longer exists/);
 });
 
 test("Antigravity is given its rules before anything else, and is stopped without them", async (context) => {
@@ -309,7 +311,7 @@ test("Antigravity is given its rules before anything else, and is stopped withou
   await writeFile(script, `
     import { readFileSync } from "node:fs"; import { join } from "node:path"; import { createInterface } from "node:readline";
     const args = process.argv.slice(2);
-    const rules = JSON.parse(readFileSync(join(${JSON.stringify(directory)}, args[2], args[4], "settings.json"), "utf8")).permissions.deny;
+    const rules = JSON.parse(readFileSync(join(${JSON.stringify(directory)}, "space", args[2], "settings.json"), "utf8")).permissions.deny;
     const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
     const update = (value) => send({ method: "session/update", params: { update: value } });
     const say = (text) => update({ sessionUpdate: "agent_message_chunk", content: { text } });
@@ -324,7 +326,7 @@ test("Antigravity is given its rules before anything else, and is stopped withou
       say("Answer " + result.outcome.optionId + " " + rules.includes("write_file(*)")); send({ id: 3, result: {} });
     });
   `);
-  const antigravity = createAntigravityConversations({ directory, spaces: ["space"], settingsDirectory: join(directory, "rules"), command: process.execPath, commandArguments: [script] });
+  const antigravity = createAntigravityConversations({ space: join(directory, "space"), settingsDirectory: join(directory, "rules"), command: process.execPath, commandArguments: [script] });
   const ask = (prompt: string) => antigravity.ask({ id, cwd: directory }, prompt, new AbortController().signal);
   assert.equal(await ask("read"), "Answer no true");
   await assert.rejects(ask("write"), /did not stay limited to reading/);

@@ -25,7 +25,7 @@ const folderOf = (workspaces: string) => {
   } catch { return undefined; }
 };
 
-/** The application locks the conversation on screen, and keeps a journal next to each one it has loaded. */
+/** Antigravity locks the conversation on screen, and keeps a journal next to each one it has loaded. */
 const isHeld = (space: string, id: string) => {
   if (existsSync(join(space, "conversations", `${id}.db-wal`))) return true;
   try {
@@ -37,28 +37,26 @@ const isHeld = (space: string, id: string) => {
   }
 };
 
-interface AntigravityOptions { directory?: string; spaces?: string[]; settingsDirectory?: string; command?: string; commandArguments?: string[] }
+interface AntigravityOptions { space?: string; settingsDirectory?: string; command?: string; commandArguments?: string[] }
 
 export const createAntigravityConversations = ({
-  directory = join(homedir(), ".gemini"),
-  // The application and the command line each keep their own conversations.
-  spaces = ["antigravity", "antigravity-cli"],
+  // Only those of the command line: Antigravity does not let another program resume the ones of its application.
+  space = join(homedir(), ".gemini", "antigravity-cli"),
   settingsDirectory = join(process.env.CONSILIUM_DATA_DIR || join(homedir(), ".consilium"), "antigravity"),
   // Elsewhere, its locks cannot be read: nothing would tell that a conversation is open.
   command = process.platform === "win32" ? findCommand("agy", [join(process.env.LOCALAPPDATA || "", "agy", "bin")]) : undefined,
   commandArguments = [],
 }: AntigravityOptions = {}): ConversationTool => {
-  const spaceOf = (id: string) => spaces.map((name) => join(directory, name)).find((space) => existsSync(join(space, "conversations", `${id}.db`)));
+  const exists = (id: string) => existsSync(join(space, "conversations", `${id}.db`));
 
-  const listSpace = async (name: string) => {
-    const space = join(directory, name);
+  const readStored = async () => {
     const rows = await readRows(join(space, "conversation_summaries.db"), "SELECT * FROM conversation_summaries ORDER BY last_modified_time DESC");
     const conversations = await Promise.all(rows.map(async (row): Promise<Conversation | undefined> => {
       const id = textOf(row.conversation_id);
-      // Each space also mentions the conversations of the other one, and those of its helpers.
-      if (textOf(row.app_data_dir) !== name || Number(row.nesting_depth) > 0 || !conversationId.test(id)) return undefined;
+      // Its index also mentions the conversations of the application, and those of its helpers.
+      if (textOf(row.app_data_dir) !== basename(space) || Number(row.nesting_depth) > 0 || !conversationId.test(id)) return undefined;
       const cwd = folderOf(textOf(row.workspace_uris)) ?? join(space, "scratch");
-      if (!existsSync(join(space, "conversations", `${id}.db`)) || !existsSync(cwd)) return undefined;
+      if (!exists(id) || !existsSync(cwd)) return undefined;
       const annotations = await readFile(join(space, "annotations", `${id}.pbtxt`), "utf8").catch(() => "");
       if (/\barchived:\s*true\b/.test(annotations)) return undefined;
       const updatedAt = new Date(textOf(row.last_modified_time).replace(" ", "T"));
@@ -72,7 +70,7 @@ export const createAntigravityConversations = ({
   };
 
   /** The place of the rules, as Antigravity wants it: relative to its own folder. */
-  const writeReadOnlySettings = async (space: string) => {
+  const writeReadOnlySettings = async () => {
     const path = relative(space, settingsDirectory);
     if (isAbsolute(path) || resolve(space, path) !== resolve(settingsDirectory)) throw new Error("Antigravity cannot be limited to reading from this folder");
     await mkdir(settingsDirectory, { recursive: true });
@@ -83,22 +81,20 @@ export const createAntigravityConversations = ({
   return {
     async list() {
       if (!command) return [];
-      return (await Promise.all(spaces.map(listSpace))).flat().sort((a, b) => b.updatedAt.localeCompare(a.updatedAt)).slice(0, conversationListLimit);
+      return (await readStored()).slice(0, conversationListLimit);
     },
     async isOpen(id) {
-      const space = spaceOf(id);
-      return space !== undefined && isHeld(space, id);
+      return exists(id) && isHeld(space, id);
     },
     async ask({ id, cwd }, prompt, signal) {
       if (!command) throw new Error("Antigravity was not found on this computer");
-      const space = spaceOf(id);
-      if (!space) throw new Error("This conversation no longer exists");
+      if (!exists(id)) throw new Error("This conversation no longer exists");
       if (!existsSync(cwd)) throw new Error("The folder of this conversation no longer exists");
-      const settings = await writeReadOnlySettings(space);
+      const settings = await writeReadOnlySettings();
       signal.throwIfAborted();
 
       return new Promise<string>((resolveAnswer, reject) => {
-        const { child, stop } = startCommand(command, [...commandArguments, "acp", "--app-data-dir", basename(space), "--cli_dir_name", settings], cwd);
+        const { child, stop } = startCommand(command, [...commandArguments, "acp", "--cli_dir_name", settings], cwd);
         const pending = new Map<number, { resolve: (result: unknown) => void; reject: (error: Error) => void }>();
         let requests = 0;
         let answer = "";
