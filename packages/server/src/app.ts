@@ -160,7 +160,8 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
   });
   app.delete("/api/topics/:id", async (context) => {
-    const deleted = await store.deleteTopic(context.req.param("id"));
+    const agentIds = z.array(agentIdSchema).parse(context.req.queries("agentId") ?? []);
+    const deleted = await store.deleteTopic(context.req.param("id"), agentIds);
     return deleted ? context.body(null, 204) : context.json({ error: "Topic not found" }, 404);
   });
   app.get("/api/topics/:id", async (context) => {
