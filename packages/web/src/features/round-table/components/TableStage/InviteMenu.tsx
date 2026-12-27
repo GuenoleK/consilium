@@ -4,7 +4,7 @@ import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { AgentToken } from "../AgentToken/AgentToken";
 
-export function InviteMenu({ guests, onInvite, onCallConversation, onClose }: { guests: Agent[]; onInvite: (agentId: string) => Promise<void>; onCallConversation: () => void; onClose: () => void }) {
+export function InviteMenu({ guests, onInvite, onNewAgent, onCallConversation, onClose }: { guests: Agent[]; onInvite: (agentId: string) => Promise<void>; onNewAgent: () => void; onCallConversation: () => void; onClose: () => void }) {
   const { t } = useTranslation();
   const [invitingId, setInvitingId] = useState<string>();
   const [failed, setFailed] = useState(false);
@@ -27,6 +27,7 @@ export function InviteMenu({ guests, onInvite, onCallConversation, onClose }: { 
       <span className="table-stage__menu-name">{guest.name}</span>
     </button>)}
     {!guests.length && <p>{t("tableStage.invite.empty")}</p>}
+    <button type="button" role="menuitem" onClick={onNewAgent}><Icon name="person_add" />{t("tableStage.invite.newAgent")}</button>
     <button type="button" role="menuitem" onClick={onCallConversation}><Icon name="history" />{t("tableStage.invite.conversation")}</button>
     {failed && <p role="alert">{t("participantPicker.error")}</p>}
   </>;

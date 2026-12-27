@@ -47,6 +47,7 @@
   .topic-list { left: 0; padding-top: calc(16px + env(safe-area-inset-top)); transform: translateX(-105%); }
   .agent-panel { right: 0; padding-top: calc(14px + env(safe-area-inset-top)); transform: translateX(105%); }
   .round-table--topics-open .topic-list, .round-table--agents-open .agent-panel { transform: none; visibility: visible; }
+  .topic-list__collapse { display: none; }
   .topic-list__mobile-close { display: grid; place-items: center; width: 44px; height: 44px; margin: -7px -8px -7px auto; border: 0; border-radius: 12px; background: transparent; color: var(--cs-color-text); }
   .agent-panel__mobile-close { display: grid !important; }
   .agent-panel__toggle { display: none !important; }

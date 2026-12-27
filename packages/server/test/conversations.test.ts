@@ -6,7 +6,7 @@ import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { pathToFileURL } from "node:url";
 import test, { type TestContext } from "node:test";
-import type { Agent, Conversation, Message, Topic } from "@consilium/core";
+import type { Agent, AgentTool, Conversation, Message, Topic } from "@consilium/core";
 import { createApp } from "../src/app.js";
 import { createAntigravityConversations } from "../src/conversations/antigravityConversations.js";
 import { createCodexConversations } from "../src/conversations/codexConversations.js";
@@ -26,7 +26,9 @@ const temporaryDirectory = async (context: TestContext, settle?: () => Promise<u
 const absent: ConversationTool = {
   list: async () => { throw new Error("Unreadable"); },
   isOpen: async () => false,
+  models: async () => undefined,
   ask: async () => { throw new Error("Absent"); },
+  start: async () => { throw new Error("Absent"); },
 };
 
 const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {}) => {
@@ -42,16 +44,19 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
   const claude: ConversationTool = {
     list: async () => [conversation],
     isOpen: async () => false,
+    models: async () => [{ id: "opus", name: "Opus", efforts: ["low", "high", "max"] }, { id: "haiku", name: "Haiku", efforts: ["low", "high"] }, { id: "plain", name: "Plain", efforts: [] }],
+    start: absent.start,
     ask: async (_conversation, prompt) => { prompts.push(prompt); return "Done with @vous and @stranger"; },
     ...tool,
   };
-  const app = createApp(store, { conversationTools: { claude, codex: absent, antigravity: absent } });
+  const app = createApp(store, { conversationTools: { claude, codex: absent, antigravity: absent }, pickFolder: async () => directory });
   const call = async <T>(path: string, body?: unknown, headers: Record<string, string> = {}) => {
     const response = await app.request(`http://consilium.test/api${path}`, body === undefined ? { headers } : { method: "POST", headers, body: JSON.stringify(body) });
     return { status: response.status, body: await response.json() as T };
   };
   const topic = (await call<Topic>("/topics", { title: "Release" })).body;
   const seat = (agentId = "plugin") => call<Topic>("/conversations", { topicId: topic.id, tool: "claude", conversationId: conversation.id, agentId, name: "Plugin" });
+  const create = (values: object = {}) => call<Topic>("/conversations/new", { topicId: topic.id, tool: "claude", agentId: "plugin", name: "Plugin", cwd: directory, model: "opus", effort: "max", ...values });
   const say = (body: string, headers?: Record<string, string>) => call<Message>(`/topics/${topic.id}/messages`, { authorId: "human", authorName: "Vous", authorKind: "human", body }, headers);
   const messages = async () => (await store.listMessages(topic.id));
   const until = async (condition: () => Promise<boolean> | boolean) => {
@@ -62,7 +67,7 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
     assert.fail("Condition not reached");
   };
   const agent = async () => (await store.listAgents()).find(({ id }) => id === "plugin") as Agent;
-  return { store, file, call, topic, seat, say, messages, until, agent, prompts, conversation };
+  return { store, file, call, topic, seat, create, say, messages, until, agent, prompts, conversation };
 };
 
 test("a seated conversation answers the user, then rests", async (context) => {
@@ -154,6 +159,10 @@ test("a remote access can neither list, seat nor wake a conversation", async (co
   const remote = { "x-consilium-remote": "1" };
   assert.equal((await call("/conversations", undefined, remote)).status, 403);
   assert.equal((await call("/conversations", {}, remote)).status, 403);
+  assert.equal((await call("/conversations/tools", undefined, remote)).status, 403);
+  assert.equal((await call("/conversations/new", {}, remote)).status, 403);
+  assert.equal((await call("/conversations/folder", {}, remote)).status, 403);
+  assert.equal((await call("/conversations/folder", {}, { origin: "https://elsewhere.test" })).status, 403);
   await seat();
   await say("@plugin hello", remote);
   await until(async () => (await messages()).length === 2);
@@ -171,6 +180,66 @@ test("a name belongs to one agent, and a connected process takes it over", async
   assert.equal((await new ConsiliumStore(file).getAgent("plugin"))?.conversation?.title, "Plugin");
   await store.registerAgent({ id: "plugin", name: "Plugin", sessionId: "live", claimSession: true, status: "listening" });
   assert.equal((await agent()).conversation, undefined);
+});
+
+test("a new agent gets its conversation with the first message, then goes on with it", async (context) => {
+  const id = randomUUID();
+  const starts: Array<{ conversation: object; prompt: string }> = [];
+  const asked: Array<{ id: string; model?: string; effort?: string }> = [];
+  let opened = 0;
+  let failing = true;
+  const { store, create, say, messages, until, agent, conversation, topic, file } = await setUp(context, {
+    isOpen: async () => { opened += 1; return false; },
+    start: async (values, prompt) => {
+      starts.push({ conversation: values, prompt });
+      if (failing) throw new Error("Please sign in");
+      return { id, answer: "Hello" };
+    },
+    ask: async (values, prompt) => { asked.push(values); assert.doesNotMatch(prompt, /first question/); return "Again"; },
+  });
+  // An earlier agent with the same name does not hide what was said before.
+  await say("Some context");
+  await store.addMessage({ topicId: topic.id, authorId: "plugin", authorName: "Plugin", authorKind: "agent", body: "Old one", attachments: [] });
+  assert.ok((await create()).body.participantIds.includes("plugin"));
+  assert.equal((await agent()).conversation?.fresh, true);
+  assert.equal(starts.length, 0);
+
+  await say("@plugin first question");
+  await until(async () => (await messages()).at(-1)!.notice?.code === "conversation-failed");
+  await until(async () => (await agent()).status === "listening");
+  assert.equal((await agent()).conversation?.fresh, true);
+  failing = false;
+  await say("@plugin are you there?");
+  await until(async () => (await messages()).at(-1)!.body === "Hello");
+  await until(async () => (await agent()).status === "listening");
+  assert.deepEqual(starts[1].conversation, { name: "plugin", cwd: conversation.cwd, model: "opus", effort: "max" });
+  assert.match(starts[1].prompt, /Some context[\s\S]*first question[\s\S]*are you there/);
+  assert.equal(opened, 0);
+  assert.deepEqual((await new ConsiliumStore(file).getAgent("plugin"))?.conversation, { tool: "claude", id, title: "Plugin", cwd: conversation.cwd, model: "opus", effort: "max" });
+
+  await say("@plugin and now?");
+  await until(async () => (await messages()).at(-1)!.body === "Again");
+  assert.equal(asked[0].id, id);
+  assert.equal(asked[0].model, "opus");
+  assert.equal(asked[0].effort, "max");
+  assert.equal(opened, 1);
+});
+
+test("a new agent needs an installed tool, a real folder, a listed model and a free name", async (context) => {
+  const { store, create, call, conversation } = await setUp(context);
+  const [claude, ...others] = (await call<AgentTool[]>("/conversations/tools")).body;
+  assert.equal(others.length, 0);
+  assert.deepEqual(claude.models.map(({ id }) => id), ["opus", "haiku", "plain"]);
+  // For the default model, whichever it is.
+  assert.deepEqual(claude.efforts, ["low", "high"]);
+  assert.deepEqual((await call("/conversations/folder", {}, { origin: "http://localhost:5173" })).body, { path: conversation.cwd });
+  await store.registerAgent({ id: "codex", name: "Codex", status: "online" });
+  assert.equal((await create({ tool: "codex" })).status, 404);
+  assert.equal((await create({ model: "other" })).status, 404);
+  for (const model of ["haiku", "plain", undefined]) assert.equal((await create({ model })).status, 404);
+  for (const cwd of [join(conversation.cwd, "gone"), join(conversation.cwd, "consilium.json"), "relative"]) assert.equal((await create({ cwd })).status, 422);
+  assert.equal((await create({ agentId: "codex" })).status, 409);
+  assert.equal((await create({ model: undefined, effort: "high" })).status, 201);
 });
 
 test("Claude conversations are read from both ends of their files, and asked for reading only", async (context) => {
@@ -211,6 +280,16 @@ test("Claude conversations are read from both ends of their files, and asked for
     assert.equal(args[args.indexOf(expected[0]) + 1], expected[1]);
   }
   assert.ok(args.includes("--restricted") && args.includes("--strict-mcp-config"));
+
+  assert.ok((await claude.models())?.some(({ id }) => id === "haiku"));
+  const created = await claude.start({ name: "reviewer", cwd: directory, model: "haiku", effort: "low" }, "First", new AbortController().signal);
+  assert.equal(created.answer, "Answer");
+  const start = runs.at(-1)!;
+  assert.equal(start.input, "First");
+  for (const expected of [["--session-id", created.id], ["--name", "reviewer"], ["--tools", "Read,Grep,Glob"], ["--permission-prompts", "none"], ["--model", "haiku"], ["--effort", "low"]]) {
+    assert.equal(start.args[start.args.indexOf(expected[0]) + 1], expected[1]);
+  }
+  assert.ok(start.args.includes("--restricted") && start.args.includes("--strict-mcp-config") && !start.args.includes("--resume"));
 });
 
 test("a tool that finds its conversation in use gives the same notice", async (context) => {
@@ -259,6 +338,19 @@ test("Codex conversations are listed without its helpers, and asked for reading 
   assert.equal(args[args.indexOf("--sandbox") + 1], "read-only");
   assert.ok(args.includes("--ignore-user-config") && args.includes("approval_policy=never"));
   assert.deepEqual(args.slice(-4), ["resume", "--json", named, "-"]);
+
+  assert.deepEqual(await codex.models(), []);
+  await writeFile(join(directory, "models_cache.json"), JSON.stringify({ models: [{ slug: "gpt-6-luna", display_name: "GPT-6-Luna", visibility: "list", supported_reasoning_levels: [{ effort: "low" }, { effort: "persistent" }] }, { slug: "review", visibility: "hide" }] }));
+  assert.deepEqual(await codex.models(), [{ id: "gpt-6-luna", name: "GPT-6-Luna", efforts: ["low"] }]);
+  const start = () => codex.start({ name: "reviewer", cwd: directory, model: "gpt-6-luna", effort: "low" }, "First", new AbortController().signal);
+  await assert.rejects(start, /which conversation/);
+  const created = randomUUID();
+  output = `{"type":"thread.started","thread_id":"${created}"}\n${output}`;
+  assert.deepEqual(await start(), { id: created, answer: "Answer" });
+  const startArgs = runs.at(-1)!.args;
+  assert.equal(startArgs[startArgs.indexOf("--sandbox") + 1], "read-only");
+  assert.ok(startArgs.includes("--ignore-user-config") && startArgs.includes("approval_policy=never") && !startArgs.includes("resume"));
+  assert.deepEqual(startArgs.slice(-6), ["--model", "gpt-6-luna", "-c", "model_reasoning_effort=low", "--json", "-"]);
 
   output = "Error: thread/resume failed: thread already has an active writer";
   await assert.rejects(ask, ConversationOpenError);
@@ -311,6 +403,8 @@ test("Antigravity is given its rules before anything else, and is stopped withou
   await writeFile(script, `
     import { readFileSync } from "node:fs"; import { join } from "node:path"; import { createInterface } from "node:readline";
     const args = process.argv.slice(2);
+    if (args[0] === "models") { process.stdout.write("Fetching available models...\\nnova-high\\tNova (High)\\nnova-low\\tNova (Low)\\nconductor\\tConductor (Nova)\\n"); process.exit(); }
+    const chosen = [];
     const rules = JSON.parse(readFileSync(join(${JSON.stringify(directory)}, "space", args[2], "settings.json"), "utf8")).permissions.deny;
     const send = (message) => process.stdout.write(JSON.stringify(message) + "\\n");
     const update = (value) => send({ method: "session/update", params: { update: value } });
@@ -318,19 +412,29 @@ test("Antigravity is given its rules before anything else, and is stopped withou
     let mode;
     createInterface({ input: process.stdin }).on("line", (line) => {
       const { id, method, params, result } = JSON.parse(line);
+      if (method === "session/new") { if (process.env.TEST_NO_RULES) process.stderr.write("Failed to load CLI settings, using defaults"); return send({ id, result: { sessionId: ${JSON.stringify(id)} } }); }
       if (method === "session/load") { say("Old answer"); if (process.env.TEST_NO_RULES) process.stderr.write("Failed to load CLI settings, using defaults"); }
+      if (method === "session/set_config_option") chosen.push(params.configId + "=" + params.value);
       if (method !== "session/prompt" && method) return send({ id, result: {} });
       if (method) { mode = params.prompt[0].text; say("Let me look"); update({ sessionUpdate: "tool_call", kind: "read" });
         if (mode === "write") return update({ sessionUpdate: "tool_call_update", kind: "edit", status: "completed" });
         return send({ id: 99, method: "session/request_permission", params: { options: [{ optionId: "yes", kind: "allow_once" }, { optionId: "no", kind: "reject_once" }] } }); }
-      say("Answer " + result.outcome.optionId + " " + rules.includes("write_file(*)")); send({ id: 3, result: {} });
+      say("Answer " + result.outcome.optionId + " " + rules.includes("write_file(*)") + chosen.map((choice) => " " + choice).join("")); send({ id: 3 + chosen.length, result: {} });
     });
   `);
   const antigravity = createAntigravityConversations({ space: join(directory, "space"), settingsDirectory: join(directory, "rules"), command: process.execPath, commandArguments: [script] });
   const ask = (prompt: string) => antigravity.ask({ id, cwd: directory }, prompt, new AbortController().signal);
   assert.equal(await ask("read"), "Answer no true");
   await assert.rejects(ask("write"), /did not stay limited to reading/);
+  const start = (prompt: string) => antigravity.start({ name: "reviewer", cwd: directory }, prompt, new AbortController().signal);
+  assert.deepEqual(await start("read"), { id, answer: "Answer no true" });
+  await assert.rejects(start("write"), /did not stay limited to reading/);
+  const choices = { cwd: directory, model: "nova", effort: "low" };
+  assert.deepEqual(await antigravity.start({ name: "reviewer", ...choices }, "read", new AbortController().signal), { id, answer: "Answer no true model=nova thought_level=low" });
+  assert.equal(await antigravity.ask({ id, ...choices }, "read", new AbortController().signal), "Answer no true model=nova thought_level=low");
+  assert.deepEqual(await antigravity.models(), [{ id: "nova", name: "Nova", efforts: ["low", "high"] }, { id: "conductor", name: "Conductor (Nova)", efforts: [] }]);
   process.env.TEST_NO_RULES = "1";
   context.after(() => { delete process.env.TEST_NO_RULES; });
   await assert.rejects(ask("read"), /could not be limited to reading/);
+  await assert.rejects(start("read"), /could not be limited to reading/);
 });

@@ -57,6 +57,17 @@ export const messageReferenceSchema = z.object({
 /** The agent tools whose saved conversations can be called. */
 export const conversationToolSchema = z.enum(["claude", "codex", "antigravity"]);
 
+/** A model of an agent tool, with its levels of reasoning, if any. */
+export const agentModelSchema = z.object({ id: z.string(), name: z.string(), efforts: z.array(z.string()) });
+
+/** A tool found on this computer, with the models it lets the user choose from: none when it only has its default one. */
+export const agentToolSchema = z.object({
+  tool: conversationToolSchema,
+  models: z.array(agentModelSchema),
+  /** For its default model: the levels that all its models with levels accept. */
+  efforts: z.array(z.string()),
+});
+
 /** Something Consilium itself says in a topic; the interface shows it in the language of the user. */
 export const messageNoticeSchema = z.object({
   code: z.enum(["conversation-open", "conversation-remote", "conversation-failed"]),
@@ -100,7 +111,13 @@ export const agentSchema = z.object({
   activeTopicId: z.string().optional(),
   activeTopicTitle: z.string().optional(),
   /** Set when the agent is a saved conversation woken up by Consilium, not a connected process. */
-  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).optional(),
+  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).extend({
+    /** Chosen by the user for an agent created from Consilium. */
+    model: z.string().optional(),
+    effort: z.string().optional(),
+    /** Its tool creates it with the first message, and only then gives its real identifier. */
+    fresh: z.boolean().optional(),
+  }).optional(),
   lastSeenAt: z.string(),
 });
 
@@ -168,6 +185,8 @@ export type Message = z.infer<typeof messageSchema>;
 export type MessageNotice = z.infer<typeof messageNoticeSchema>;
 export type Conversation = z.infer<typeof conversationSchema>;
 export type ConversationToolId = z.infer<typeof conversationToolSchema>;
+export type AgentModel = z.infer<typeof agentModelSchema>;
+export type AgentTool = z.infer<typeof agentToolSchema>;
 export type TopicReference = z.infer<typeof topicReferenceSchema>;
 export type Agent = z.infer<typeof agentSchema>;
 export type Attachment = z.infer<typeof attachmentSchema>;

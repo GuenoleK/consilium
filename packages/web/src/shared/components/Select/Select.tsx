@@ -33,7 +33,7 @@ const MENU_OFFSET = 6;
 const VIEWPORT_MARGIN = 12;
 
 // The menu is portalled to <body> with fixed positioning so a dialog or panel with
-// `overflow: hidden` can never clip it. Focus stays on the trigger (aria-activedescendant).
+// `overflow: hidden` can never clip it; a modal <dialog> keeps it, as nothing outside can be reached. Focus stays on the trigger (aria-activedescendant).
 export function Select<Value extends string>({ value, options, onChange, disabled, label, labelledBy }: SelectProps<Value>) {
   const listboxId = useId();
   const [open, setOpen] = useState(false);
@@ -171,7 +171,7 @@ export function Select<Value extends string>({ value, options, onChange, disable
           {option.value === value && <Icon name="check" />}
         </div>)}
       </div>,
-      document.body,
+      triggerRef.current?.closest("dialog") ?? document.body,
     )}
   </div>;
 }

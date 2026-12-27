@@ -594,6 +594,15 @@ export class ConsiliumStore {
     return this.addParticipant(topicId, id);
   }
 
+  /** The tool of a new agent created its conversation: it is called by its real identifier from now on. */
+  async setConversationCreated(agentId: string, temporaryId: string, id: string) {
+    const agent = await this.getAgent(agentId);
+    if (agent?.conversation?.id !== temporaryId) return;
+    agent.conversation = { ...agent.conversation, id, fresh: undefined };
+    await this.persist();
+    this.emit("agents");
+  }
+
   /** The topic whose answer a conversation is preparing, or nothing when it is at rest. A disconnected one stays so at the end. */
   async setConversationActivity(id: string, topic?: Topic) {
     const agent = await this.getAgent(id);

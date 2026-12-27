@@ -1,6 +1,7 @@
+import { randomUUID } from "node:crypto";
 import { existsSync } from "node:fs";
 import { readFile, stat } from "node:fs/promises";
-import { extname, join, resolve, sep } from "node:path";
+import { extname, isAbsolute, join, resolve, sep } from "node:path";
 import { Hono, type Context } from "hono";
 import { cors } from "hono/cors";
 import { streamSSE } from "hono/streaming";
@@ -13,12 +14,14 @@ import {
   MAX_MESSAGE_BODY_LENGTH,
   MAX_TOPIC_DESCRIPTION_LENGTH,
   MAX_TOPIC_TITLE_LENGTH,
+  type AgentTool,
 } from "@consilium/core";
 import { createAntigravityConversations } from "./conversations/antigravityConversations.js";
 import { createCodexConversations } from "./conversations/codexConversations.js";
 import { createClaudeConversations } from "./conversations/claudeConversations.js";
 import { ConversationCaller } from "./conversations/conversationCaller.js";
 import type { ConversationTools } from "./conversations/conversationTool.js";
+import { pickFolder } from "./folderPicker.js";
 import { REMOTE_REQUEST_HEADER } from "./remoteRequest.js";
 import { ConsiliumStore } from "./store.js";
 
@@ -60,6 +63,7 @@ const staticMimeTypes: Record<string, string> = {
 export interface CreateAppOptions {
   staticDir?: string;
   conversationTools?: ConversationTools;
+  pickFolder?: typeof pickFolder;
 }
 
 export const createApp = (store = new ConsiliumStore(), options: CreateAppOptions = {}) => {
@@ -178,8 +182,9 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     return context.json(await store.removeParticipant(context.req.param("id"), parsedId.data));
   });
 
-  // Calling a conversation starts a program on this computer: never from a remote access.
-  app.use("/api/conversations", async (context, next) => isRemote(context) ? context.json({ error: "Only available on the computer where Consilium runs" }, 403) : next());
+  // Calling a conversation starts a program on this computer: never from a remote access, nor from the page of another site.
+  const isForeign = (context: Context) => isRemote(context) || !allowedOrigins.includes(context.req.header("origin") ?? allowedOrigins[0]);
+  app.use("/api/conversations/*", async (context, next) => isForeign(context) ? context.json({ error: "Only available on the computer where Consilium runs" }, 403) : next());
   app.get("/api/conversations", async (context) => {
     const lists = await Promise.allSettled(Object.values(conversationTools).map((tool) => tool.list()));
     const failures = lists.filter((list) => list.status === "rejected");
@@ -196,6 +201,30 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     if (!found) return context.json({ error: "Conversation not found" }, 404);
     const { tool, id, title, cwd } = found;
     return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
+  });
+
+  const listAgentTools = async () => (await Promise.all(Object.entries(conversationTools).map(async ([tool, { models }]): Promise<AgentTool[]> => {
+    const found = await models();
+    if (!found) return [];
+    const levels = found.flatMap(({ efforts }) => efforts.length ? [efforts] : []);
+    return [{ tool: tool as AgentTool["tool"], models: found, efforts: (levels[0] ?? []).filter((effort) => levels.every((other) => other.includes(effort))) }];
+  }))).flat();
+  app.get("/api/conversations/tools", async (context) => context.json(await listAgentTools()));
+  app.post("/api/conversations/folder", async (context) => context.json({ path: await (options.pickFolder ?? pickFolder)(context.req.raw.signal) }));
+  // The conversation itself is created by its tool, with the first message of the user.
+  app.post("/api/conversations/new", async (context) => {
+    const { topicId, agentId, name, tool, cwd, model, effort } = z.object({
+      topicId: z.string().min(1), tool: conversationSchema.shape.tool, cwd: z.string().trim().min(1).max(1_000),
+      agentId: agentIdSchema, name: z.string().trim().min(1).max(80), model: z.string().optional(), effort: z.string().optional(),
+    }).parse(await context.req.json());
+    const found = (await listAgentTools()).find((candidate) => candidate.tool === tool);
+    if (!found) return context.json({ error: "Tool not found" }, 404);
+    const chosen = model ? found.models.find(({ id }) => id === model) : found;
+    if (!chosen) return context.json({ error: "Model not found" }, 404);
+    if (effort && !chosen.efforts.includes(effort)) return context.json({ error: "Reasoning level not found" }, 404);
+    const isFolder = isAbsolute(cwd) && await stat(cwd).then((info) => info.isDirectory(), () => false);
+    if (!isFolder) return context.json({ error: "This folder does not exist" }, 422);
+    return context.json(await store.seatConversation(topicId, agentId, name, { tool, id: randomUUID(), title: name, cwd: resolve(cwd), model, effort, fresh: true }), 201);
   });
 
   app.get("/api/search", async (context) => {
