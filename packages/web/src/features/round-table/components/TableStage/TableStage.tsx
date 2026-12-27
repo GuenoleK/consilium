@@ -70,7 +70,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
   useEffect(() => {
     if (!openMenu) return;
     const close = (event: Event) => {
-      if (event instanceof KeyboardEvent ? event.key === "Escape" : !stageRef.current?.contains(event.target as Node)) setOpenMenu(undefined);
+      if (event instanceof KeyboardEvent ? event.key === "Escape" : !(event.target as Element).closest?.(".table-stage__menu, .table-stage [aria-haspopup]")) setOpenMenu(undefined);
     };
     document.addEventListener("pointerdown", close);
     document.addEventListener("keydown", close);
