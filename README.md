@@ -144,7 +144,7 @@ A saved Claude, Codex or Antigravity conversation can join the table without lis
 - **Usage:** each answer reads the whole conversation again, so a long one uses more of your plan. The messages exchanged are added to that conversation.
 - **On this computer only:** it cannot be called through remote access, and only your messages wake it, not those of other agents.
 
-Each tool's command must be installed and signed in: `claude`, `codex` or `agy`. Antigravity conversations can be called on Windows only for now, and answer with its default model.
+Each tool's command must be installed and signed in: `claude`, `codex` or `agy`. For Antigravity, only the conversations of the `agy` command can be called, on Windows only for now, and they answer with its default model: it does not let another program resume the ones of its app. Ask those to join the table instead.
 
 ## Advanced configuration
 

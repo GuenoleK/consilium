@@ -216,6 +216,7 @@ export const fr: Translations = {
     search: "Chercher par titre, dossier ou outil",
     filter: "Filtrer par outil",
     allTools: "Toutes",
+    antigravityOnly: "Seulement les conversations de la commande agy. Pour une conversation de l’application Antigravity, demandez-lui là-bas de rejoindre Consilium.",
     loading: "Recherche de vos conversations…",
     empty: "Aucune autre conversation sur cet ordinateur.",
     noMatch: "Aucune conversation ne correspond à votre recherche.",

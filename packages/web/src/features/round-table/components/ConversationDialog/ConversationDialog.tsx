@@ -87,6 +87,7 @@ export function ConversationDialog({ agents, onClose, onCall }: ConversationDial
           <small>{matching?.filter((conversation) => !tool || conversation.tool === tool).length}</small>
         </button>)}
       </div>}
+      {toolFilter === "antigravity" && <p className="conversation-dialog__note">{t("conversationDialog.antigravityOnly")}</p>}
       <div className="conversation-dialog__list" role="radiogroup" aria-label={t("conversationDialog.title")} aria-busy={!conversations && !problem}>
         {visible?.map((conversation) => <ConversationItem key={conversation.id} conversation={conversation} selected={conversation.id === selected?.id} onSelect={() => select(conversation)} />)}
         {!conversations && !problem && <p>{t("conversationDialog.loading")}</p>}

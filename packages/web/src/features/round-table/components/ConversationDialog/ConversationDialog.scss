@@ -34,6 +34,7 @@
       &[aria-pressed="true"] { border-color: var(--cs-color-accent); background: var(--cs-color-accent); color: #fff; small { color: inherit; } }
     }
   }
+  &__note { margin: 0; color: var(--cs-color-text-muted); font-size: 13px; line-height: 1.45; }
   &__tool {
     --tool-color: var(--cs-color-green);
     grid-row: 1 / 3; grid-column: 2; padding: 3px 9px; border-radius: 999px; background: color-mix(in srgb, var(--tool-color) 14%, var(--cs-color-surface)); color: color-mix(in srgb, var(--tool-color) 78%, #000); font-size: 13px; font-weight: 650;
