@@ -4127,7 +4127,7 @@ var init_dist = __esm({
   "packages/core/dist/index.js"() {
     "use strict";
     init_zod();
-    CONSILIUM_VERSION = "0.4.1";
+    CONSILIUM_VERSION = "0.4.2";
     AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
     MAX_ATTACHMENT_MB = 25;
@@ -5019,6 +5019,7 @@ var init_listen = __esm({
       const seenVersion = eventWaiter.version();
       try {
         const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
+        if (!agent && ownerSessionId) finish({ timedOut: false, disconnected: true, messages: [] });
         if (!agent) fail(`Agent ${agentId} is not registered. Call register_agent through the Consilium MCP first.`);
         ownerSessionId ??= agent.sessionId;
         if (agent.status === "offline" || agent.sessionId !== ownerSessionId) finish({ timedOut: false, disconnected: true, messages: [] });

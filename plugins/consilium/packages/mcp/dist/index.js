@@ -21115,7 +21115,7 @@ import { basename as basename2, extname, join as join3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.1";
+var CONSILIUM_VERSION = "0.4.2";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -22124,7 +22124,7 @@ var sendPresenceHeartbeat = async (agentId, force = false) => {
       return;
     }
     const refreshed = await client.registerAgent({ ...presence, claimSession: false });
-    if (refreshed.sessionId && refreshed.sessionId !== presence.sessionId) clearActivePresence(presence.id);
+    if (refreshed.status === "offline" || refreshed.sessionId && refreshed.sessionId !== presence.sessionId) clearActivePresence(presence.id);
   } catch {
   } finally {
     state.heartbeatInFlight = false;
@@ -22362,6 +22362,10 @@ server.registerTool("wait_for_messages", {
       const seenVersion = eventWaiter.version();
       try {
         const agent = (await client.listAgents()).find((candidate) => candidate.id === agentId);
+        if (registered && !agent) {
+          clearActivePresence(agentId);
+          return toolResult({ ...base(), timedOut: false, disconnected: true, reason: "offline", messages: [] });
+        }
         const ownership = judgeOwnership(agent, sessionId, observedOwnerSeenAt);
         if (ownership.kind === "offline" || ownership.kind === "replaced") {
           clearActivePresence(agentId);

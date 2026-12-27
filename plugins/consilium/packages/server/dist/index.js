@@ -7040,7 +7040,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.1";
+var CONSILIUM_VERSION = "0.4.2";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -7938,6 +7938,8 @@ var initialSnapshot = () => {
 var ConsiliumStore = class {
   snapshot = initialSnapshot();
   messagesByTopic = /* @__PURE__ */ new Map();
+  /** Sessions of the agents that were deleted, so that their heartbeats do not bring them back. */
+  deletedSessions = /* @__PURE__ */ new Set();
   loaded = false;
   loadPromise;
   persistTail = Promise.resolve();
@@ -8149,17 +8151,24 @@ var ConsiliumStore = class {
     this.emit("authorizations", id);
     return topic;
   }
-  async deleteTopic(id) {
+  /** Also deletes the given agents, as long as this topic is the only one they sit in. */
+  async deleteTopic(id, agentIds = []) {
     await this.ensureLoaded();
-    const exists = this.snapshot.topics.some((topic) => topic.id === id);
-    if (!exists) return false;
+    const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
+    if (!topic) return false;
     await this.removeTopicAttachments(id);
-    this.snapshot.topics = this.snapshot.topics.filter((topic) => topic.id !== id);
+    this.snapshot.topics = this.snapshot.topics.filter((candidate) => candidate.id !== id);
+    const seatedHere = new Set(topic.participantIds.map((participantId) => participantId.toLowerCase()));
+    const seatedElsewhere = new Set(this.snapshot.topics.flatMap((candidate) => candidate.participantIds.map((participantId) => participantId.toLowerCase())));
+    const removedAgentIds = new Set(agentIds.map((agentId) => agentId.toLowerCase()).filter((agentId) => seatedHere.has(agentId) && !seatedElsewhere.has(agentId)));
+    const removedAgents = this.snapshot.agents.filter((agent) => removedAgentIds.has(agent.id));
+    removedAgents.forEach((agent) => this.forgetSession(agent));
+    this.snapshot.agents = this.snapshot.agents.filter((agent) => !removedAgentIds.has(agent.id));
     this.snapshot.messages = this.snapshot.messages.filter((message) => message.topicId !== id).map((message) => message.topicMentions.some((reference) => reference.topicId === id) ? { ...message, topicMentions: message.topicMentions.filter((reference) => reference.topicId !== id) } : message);
     this.rebuildMessageIndex();
     this.snapshot.tasks = this.snapshot.tasks.filter((task) => task.topicId !== id);
     this.snapshot.authorizations = this.snapshot.authorizations.filter((authorization) => authorization.topicId !== id);
-    let agentsChanged = false;
+    let agentsChanged = removedAgents.length > 0;
     for (const agent of this.snapshot.agents) {
       if (agent.activeTopicId === id) {
         agent.activeTopicId = void 0;
@@ -8354,10 +8363,14 @@ var ConsiliumStore = class {
       }
       return found;
     }
+    if (!input.claimSession && this.deletedSessions.has(`${agent.id}:${agent.sessionId}`)) return { ...agent, status: "offline" };
     this.snapshot.agents.push(agent);
     await this.persist();
     this.emit("agents");
     return agent;
+  }
+  forgetSession({ id, sessionId }) {
+    if (sessionId) this.deletedSessions.add(`${id}:${sessionId}`);
   }
   /** Give a saved conversation a seat in a topic, under a name that no other agent uses. */
   async seatConversation(topicId, id, name, conversation) {
@@ -8421,6 +8434,7 @@ var ConsiliumStore = class {
     if (agent.status !== "offline") throw new Error("Only disconnected agents can be deleted");
     const updatedAt = now();
     let topicsChanged = false;
+    this.forgetSession(agent);
     this.snapshot.agents = this.snapshot.agents.filter((candidate) => candidate.id !== normalizedAgentId);
     this.snapshot.topics = this.snapshot.topics.map((topic) => {
       const participantIds = topic.participantIds.filter((participantId) => participantId.toLowerCase() !== normalizedAgentId);
@@ -8740,7 +8754,8 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
   });
   app.delete("/api/topics/:id", async (context) => {
-    const deleted = await store.deleteTopic(context.req.param("id"));
+    const agentIds = external_exports.array(agentIdSchema).parse(context.req.queries("agentId") ?? []);
+    const deleted = await store.deleteTopic(context.req.param("id"), agentIds);
     return deleted ? context.body(null, 204) : context.json({ error: "Topic not found" }, 404);
   });
   app.get("/api/topics/:id", async (context) => {
