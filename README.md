@@ -53,7 +53,7 @@ An agent only receives messages while it is listening. If its conversation is cl
 |---|---|
 | Claude Code | `claude plugin marketplace update consilium`, then `claude plugin update consilium@consilium` |
 | Codex | `codex plugin marketplace upgrade consilium` |
-| Antigravity | run the install command again |
+| Antigravity | quit Antigravity completely, then run the install command again: it refuses to replace a plugin in use |
 
 Then restart the tool. Each one keeps its own copy: when their versions differ, the newest one in use replaces the running site. Topics and messages are kept.
 
