@@ -46,6 +46,8 @@ export const fr: Translations = {
     header: {
       fallbackTitle: "La table se prépare…",
       fallbackDescription: "Contexte partagé entre humains et agents",
+      noTopicTitle: "Aucun sujet",
+      noTopicDescription: "Créez un sujet pour ouvrir la table.",
       showTopics: "Afficher les sujets",
       showParticipants: "Afficher les participants",
       collapseParticipants: "Rétracter les participants",

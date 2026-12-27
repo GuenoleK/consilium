@@ -89,6 +89,7 @@ const sameTopics = (current: Topic[], next: Topic[]) =>
 
 export function useRoundTableData() {
   const [topics, setTopics] = useState<Topic[]>([]);
+  const [topicsLoaded, setTopicsLoaded] = useState(false);
   const [agents, setAgents] = useState<Agent[]>([]);
   const [messages, setMessages] = useState<Message[]>([]);
   const [hasMoreMessagesBefore, setHasMoreMessagesBefore] = useState(false);
@@ -114,6 +115,7 @@ export function useRoundTableData() {
   }, [messages]);
 
   const applyTopics = useCallback((nextTopics: Topic[]) => {
+    setTopicsLoaded(true);
     setTopics((current) => sameTopics(current, nextTopics) ? current : nextTopics);
     setActiveId((current) => {
       if (current && nextTopics.some((topic) => topic.id === current)) return current;
@@ -159,7 +161,7 @@ export function useRoundTableData() {
       setHasMoreMessagesBefore(page.hasMoreBefore);
       setUnreachable(false);
     } catch {
-      setUnreachable(true);
+      if (activeIdRef.current === topicId) setUnreachable(true);
     }
   }, []);
 
@@ -172,7 +174,7 @@ export function useRoundTableData() {
       setMessages((current) => mergeMessages(current, next));
       setUnreachable(false);
     } catch {
-      setUnreachable(true);
+      if (activeIdRef.current === topicId) setUnreachable(true);
     }
   }, [loadInitialMessages]);
 
@@ -223,12 +225,15 @@ export function useRoundTableData() {
   }, [applyTopics]);
 
   useEffect(() => {
-    if (!activeId) return;
     let cancelled = false;
+    // Also runs when the last topic goes away: nothing of it may stay on screen.
     setInitialTopicLoaded(false);
     setMessages([]);
     setHasMoreMessagesBefore(false);
+    setLoadingOlderMessages(false);
+    setTasks([]);
     setAuthorizations([]);
+    if (!activeId) return;
     void Promise.allSettled([
       loadInitialMessages(activeId),
       refreshTasks(activeId),
@@ -332,6 +337,7 @@ export function useRoundTableData() {
 
   return {
     topics,
+    topicsLoaded,
     setTopics,
     agents,
     messages,

@@ -48,6 +48,8 @@ export const en = {
     header: {
       fallbackTitle: "Setting up the table…",
       fallbackDescription: "Context shared between humans and agents",
+      noTopicTitle: "No topic",
+      noTopicDescription: "Create a topic to open the table.",
       showTopics: "Show topics",
       showParticipants: "Show participants",
       collapseParticipants: "Collapse participants",
