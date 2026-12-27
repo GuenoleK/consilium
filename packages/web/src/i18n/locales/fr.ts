@@ -79,6 +79,10 @@ export const fr: Translations = {
         title: "Supprimer ce sujet ?",
         message: "« {topic} », ses messages, ses tâches et ses médias seront supprimés définitivement.",
         confirmLabel: "Supprimer le sujet",
+        agents: {
+          label: { one: "Supprimer aussi l’agent qui n’est dans aucun autre sujet", other: "Supprimer aussi les {count} agents qui ne sont dans aucun autre sujet" },
+          detail: { one: "{names}. Sa conversation d’origine n’est pas touchée.", other: "{names}. Leurs conversations d’origine ne sont pas touchées." },
+        },
       },
       disconnectAgent: {
         title: "Déconnecter cet agent ?",
@@ -211,6 +215,7 @@ export const fr: Translations = {
 
   conversationActions: {
     menu: "Options du sujet",
+    menuFor: "Options du sujet {title}",
     edit: "Modifier le sujet",
     reset: "Vider la discussion",
     delete: "Supprimer le sujet",

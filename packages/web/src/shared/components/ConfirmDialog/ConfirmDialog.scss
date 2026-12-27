@@ -21,6 +21,10 @@
   &__icon--danger { background: var(--cs-color-attention-soft); color: #a44738; }
   &__body { display: grid; gap: 17px; padding: 22px; }
   &__message { margin: 0; color: var(--cs-color-text); font-size: 15px; line-height: 1.55; }
+  &__option { display: flex; align-items: flex-start; gap: 11px; padding: 12px 14px; border-radius: 12px; background: var(--cs-color-surface-soft); font-size: 15px; font-weight: 600; line-height: 1.4; cursor: pointer;
+    input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: var(--cs-color-accent); cursor: inherit; }
+    small { display: block; margin-top: 3px; color: var(--cs-color-text-muted); font-size: 14px; font-weight: 400; overflow-wrap: anywhere; }
+  }
   &__error { display: flex; align-items: center; gap: 7px; margin: -4px 0 0; color: #a44738; font-size: 13px; line-height: 1.4; .icon { font-size: 17px; } }
   &__actions { display: flex; justify-content: flex-end; gap: 9px; padding-top: 2px; }
   &__actions button { display: flex; align-items: center; justify-content: center; gap: 7px; min-height: 40px; padding: 0 16px; border-radius: 11px; font-weight: 700; }

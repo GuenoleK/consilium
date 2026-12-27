@@ -74,7 +74,9 @@ export const api = {
     method: "DELETE",
   }),
   resetTopic: (topicId: string) => request<Topic>(`/topics/${topicId}/reset`, { method: "POST" }),
-  deleteTopic: (topicId: string) => request<void>(`/topics/${topicId}`, { method: "DELETE" }),
+  /** The given agents are deleted too, unless they have joined another topic in the meantime. */
+  deleteTopic: (topicId: string, agentIds: string[] = []) =>
+    request<void>(`/topics/${topicId}${agentIds.length ? `?${new URLSearchParams(agentIds.map((agentId) => ["agentId", agentId]))}` : ""}`, { method: "DELETE" }),
   sendMessage: (topicId: string, body: string, attachmentIds: string[] = [], replyToId?: string) => request<Message>(`/topics/${topicId}/messages`, {
     method: "POST", body: JSON.stringify({ authorId: "human", authorName: HUMAN_AUTHOR_NAME, authorKind: "human", body, attachmentIds, replyToId }),
   }),
