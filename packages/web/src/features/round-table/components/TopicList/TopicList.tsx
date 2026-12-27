@@ -64,7 +64,7 @@ export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, 
   }, [trimmedQuery]);
 
   return <aside className="topic-list">
-    <div className="topic-list__brand"><svg className="topic-list__crest" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="8" /><circle cx="15" cy="2.8" r="2.8" /><circle cx="26.6" cy="11.2" r="2.8" /><circle cx="22.2" cy="24.9" r="2.8" /><circle cx="7.8" cy="24.9" r="2.8" /><circle cx="3.4" cy="11.2" r="2.8" /></svg><strong>Consilium</strong><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
+    <div className="topic-list__brand"><svg className="topic-list__crest" viewBox="-27 -28 54 54" aria-hidden="true">{[0, 72, 144, 216, 288].map((angle) => <path key={angle} transform={`rotate(${angle})`} d="M-5.85-11.16A8.7 8.7 0 1 1 5.85-11.16A12.6 12.6 0 0 0-5.85-11.16Z" />)}</svg><strong>Consilium</strong><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
     <div className="topic-list__search">
       <Icon name="search" />
       <input
