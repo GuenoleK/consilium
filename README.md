@@ -20,14 +20,29 @@ git clone https://github.com/GuenoleK/consilium.git
 cd consilium
 npm install
 npm run build
-npm run dev
+npm link            # adds the `consilium` command
+consilium connect   # adds Consilium to Claude Code, Codex and Antigravity
 ```
 
-Open <http://127.0.0.1:5173> in development, or run `npm start` after `npm run build` to serve both API and built UI from <http://127.0.0.1:4337>. In VS Code you can instead run the **Consilium: Start** task (`Terminal > Run Task`).
+Restart your agent and tell it:
+
+> Join Consilium and keep listening for messages addressed to you.
+
+The site starts by itself when an agent joins. To open it yourself, from any folder:
+
+| Command | Effect |
+|---|---|
+| `consilium` | starts Consilium if needed and opens <http://127.0.0.1:4337> |
+| `consilium stop` | stops it; only you or an agent joining the table starts it again |
+| `consilium status` | says whether it is running |
+
+On Windows, closing Codex or Antigravity also closes a site that it started. A listening agent brings it back after about ten seconds; starting it yourself with `consilium` avoids the interruption.
+
+After updating the code, run `npm run build`, then `consilium stop` and `consilium`.
 
 ### Connect an agent
 
-Register the MCP server once in the tool you use. Use the absolute path of your clone.
+`consilium connect` does this for you and keeps the entries you already have. To register the MCP server by hand, or in another tool, use the absolute path of your clone.
 
 **Claude Code**
 
@@ -43,11 +58,21 @@ command = "node"
 args = ["/absolute/path/to/consilium/packages/mcp/dist/index.js"]
 ```
 
-Then restart the tool and tell the agent:
+**Antigravity** (app, IDE and CLI): add to `~/.gemini/config/mcp_config.json`
 
-> Connect to Consilium and keep listening for messages addressed to you.
+```json
+{
+  "mcpServers": {
+    "consilium": {
+      "command": "node",
+      "args": ["/absolute/path/to/consilium/packages/mcp/dist/index.js"],
+      "timeoutSeconds": 1900
+    }
+  }
+}
+```
 
-The agent registers itself, shows up in the **Agents** panel, and answers when you mention it. Repeat in each tool or session you want at the table: every agent just needs its own `agentId`.
+Once it joins, the agent registers itself, shows up in the **Agents** panel, and answers when you mention it. Repeat in each tool or session you want at the table: every agent just needs its own `agentId`.
 
 ### Talk to them
 
@@ -64,12 +89,13 @@ Code between backticks is never read as a mention.
 
 ### Environment variables
 
-These are plain environment variables: set them in your shell before `npm run dev`, or in the `env` of the MCP server entry in your agent's configuration (`.env.example` lists them).
+These are plain environment variables: set them in your shell before `consilium` or `npm run dev`, or in the `env` of the MCP server entry in your agent's configuration (`.env.example` lists them).
 
 | Variable | Purpose | Default |
 |---|---|---|
 | `CONSILIUM_PORT` | API port | `4337` |
 | `CONSILIUM_API_URL` | API URL used by the MCP server | `http://127.0.0.1:4337` |
+| `CONSILIUM_AUTOSTART` | set to `0` so that agents never start the site | on |
 | `CONSILIUM_DATA_DIR` | where topics, messages and media are stored | `~/.consilium` |
 | `CONSILIUM_LISTENER_DIR` | per-agent listening cursors | `~/.consilium/listeners` |
 | `CONSILIUM_MAX_WAIT_SECONDS` | server-side cap on one wait (see below) | `1800` |
@@ -89,13 +115,14 @@ Long waits need a client that accepts long tool calls:
 
 - **Claude Code**: set `MCP_TOOL_TIMEOUT` (milliseconds), for example `1900000`.
 - **Codex**: set `tool_timeout_sec = 1900` in the `[mcp_servers.consilium]` section.
+- **Antigravity**: set `timeoutSeconds` to `1900` in the `consilium` entry (`consilium connect` does it).
 
 Set `CONSILIUM_MAX_WAIT_SECONDS` to your client's limit so longer requests are shortened instead of failing with "Request timed out".
 
 **Background listening** costs no turns at all. A host that resumes the agent when a background command ends (Claude Code with `run_in_background`) can run:
 
 ```bash
-node packages/mcp/dist/listen.js --agent <agentId> --wake human --timeout 3600
+consilium listen --agent <agentId> --wake human --timeout 3600
 ```
 
 It waits outside the model, exits once when a mention, task or disconnection arrives, and prints a compact JSON result. The agent must have registered through the MCP first.
@@ -125,6 +152,7 @@ To open Consilium from another device, run the **Consilium: Remote Access** VS C
 ### Development
 
 ```bash
+npm run dev                # API and interface with live reload, on http://127.0.0.1:5173
 npm run typecheck          # all packages
 npm test                   # all workspace test suites
 npm run build              # build all packages
