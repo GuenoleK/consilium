@@ -3,6 +3,7 @@ import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import test from "node:test";
+import { fileURLToPath } from "node:url";
 import { createApp } from "../src/app.js";
 import { ConsiliumStore } from "../src/store.js";
 
@@ -228,6 +229,24 @@ test("GET /api/events streams ready and update events when messages are posted",
     assert.match(collected, /"type":"messages"/);
     controller.abort();
     await reader.cancel().catch(() => undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("the site serves its manifest and icon with the types browsers expect", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "consilium-static-"));
+
+  try {
+    const staticDir = fileURLToPath(new URL("../../web/public", import.meta.url));
+    const app = createApp(new ConsiliumStore(join(directory, "consilium.json")), { staticDir });
+    const manifest = await app.request("/manifest.webmanifest");
+    assert.match(manifest.headers.get("content-type") || "", /^application\/manifest\+json/);
+    for (const icon of (await manifest.json()).icons) {
+      const response = await app.request(icon.src);
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("content-type"), icon.type);
+    }
   } finally {
     await rm(directory, { recursive: true, force: true });
   }
