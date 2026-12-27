@@ -81,6 +81,10 @@ export const en = {
         title: "Delete this topic?",
         message: "“{topic}”, its messages, its tasks and its media will be permanently deleted.",
         confirmLabel: "Delete topic",
+        agents: {
+          label: { one: "Also delete the agent that is in no other topic", other: "Also delete the {count} agents that are in no other topic" },
+          detail: { one: "{names}. Its original conversation is not affected.", other: "{names}. Their original conversations are not affected." },
+        },
       },
       disconnectAgent: {
         title: "Disconnect this agent?",
@@ -213,6 +217,7 @@ export const en = {
 
   conversationActions: {
     menu: "Topic options",
+    menuFor: "Options for {title}",
     edit: "Edit topic",
     reset: "Clear the discussion",
     delete: "Delete topic",

@@ -1,8 +1,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Conversation, Message, Topic } from "@consilium/core";
+import type { Agent, Conversation, Message, Topic } from "@consilium/core";
 import { api, HUMAN_MENTION } from "../../core/api";
 import { useTranslation } from "../../i18n";
-import { ConfirmDialog } from "../../shared/components/ConfirmDialog/ConfirmDialog";
+import { ConfirmDialog, type ConfirmOption } from "../../shared/components/ConfirmDialog/ConfirmDialog";
 import { Icon } from "../../shared/components/Icon/Icon";
 import { useMediaQuery } from "../../shared/hooks/useMediaQuery";
 import { useSystemNotifications, type AttentionEvent } from "../notifications/useSystemNotifications";
@@ -28,11 +28,12 @@ interface ConfirmationRequest {
   confirmIcon: string;
   icon: string;
   danger?: boolean;
-  onConfirm: () => Promise<void>;
+  option?: ConfirmOption;
+  onConfirm: (optionChecked: boolean) => Promise<void>;
 }
 
 export function RoundTable() {
-  const { t } = useTranslation();
+  const { t, locale } = useTranslation();
   const {
     topics,
     setTopics,
@@ -74,12 +75,13 @@ export function RoundTable() {
   const [newTopicOpen, setNewTopicOpen] = useState(false);
   const [newAgentOpen, setNewAgentOpen] = useState(false);
   const [conversationDialogOpen, setConversationDialogOpen] = useState(false);
-  const [editTopicOpen, setEditTopicOpen] = useState(false);
+  const [editTopicId, setEditTopicId] = useState<string>();
   const [confirmation, setConfirmation] = useState<ConfirmationRequest>();
 
   const replyFocusRequestIdRef = useRef(0);
   const actionErrorTimerRef = useRef<number | undefined>(undefined);
   const activeTopic = topics.find((topic) => topic.id === activeId);
+  const editedTopic = topics.find((topic) => topic.id === editTopicId);
 
   const showActionError = useCallback(() => {
     setActionError(true);
@@ -135,8 +137,8 @@ export function RoundTable() {
   };
 
   const updateTopic = async ({ title, description }: { title: string; description: string }) => {
-    if (!activeId) return;
-    const updated = await api.updateTopic(activeId, { title, description });
+    if (!editTopicId) return;
+    const updated = await api.updateTopic(editTopicId, { title, description });
     setTopics((current) => current.map((candidate) => candidate.id === updated.id ? updated : candidate));
   };
 
@@ -159,10 +161,8 @@ export function RoundTable() {
     setReplyFocusRequest({ topicId: activeId, id: ++replyFocusRequestIdRef.current });
   }, [activeId]);
 
-  const resetTopic = () => {
-    if (!activeId) return;
-    const topicId = activeId;
-    const topicTitle = activeTopic?.title || t("roundTable.confirmations.fallbackTopicName");
+  const resetTopic = (topicId: string) => {
+    const topicTitle = topics.find((topic) => topic.id === topicId)?.title || t("roundTable.confirmations.fallbackTopicName");
     setConfirmation({
       title: t("roundTable.confirmations.resetTopic.title"),
       message: t("roundTable.confirmations.resetTopic.message", { topic: topicTitle }),
@@ -172,20 +172,20 @@ export function RoundTable() {
       danger: true,
       onConfirm: async () => {
         await api.resetTopic(topicId);
+        applyTopics(await api.topics());
         if (activeIdRef.current !== topicId) return;
         setMessages([]);
         setReplyTo(undefined);
         setHasMoreMessagesBefore(false);
         setTasks([]);
-        applyTopics(await api.topics());
       },
     });
   };
 
-  const deleteTopic = () => {
-    if (!activeId) return;
-    const topicId = activeId;
-    const topicTitle = activeTopic?.title || t("roundTable.confirmations.fallbackTopicName");
+  const deleteTopic = (topicId: string) => {
+    const topicTitle = topics.find((topic) => topic.id === topicId)?.title || t("roundTable.confirmations.fallbackTopicName");
+    const seatedIn = (topic: Topic, agent: Agent) => topic.participantIds.some((id) => id.toLowerCase() === agent.id.toLowerCase());
+    const onlyHere = agents.filter((agent) => topics.every((topic) => seatedIn(topic, agent) === (topic.id === topicId)));
     setConfirmation({
       title: t("roundTable.confirmations.deleteTopic.title"),
       message: t("roundTable.confirmations.deleteTopic.message", { topic: topicTitle }),
@@ -193,8 +193,13 @@ export function RoundTable() {
       confirmIcon: "delete_forever",
       icon: "delete_forever",
       danger: true,
-      onConfirm: async () => {
-        await api.deleteTopic(topicId);
+      option: onlyHere.length ? {
+        label: t("roundTable.confirmations.deleteTopic.agents.label", { count: onlyHere.length }),
+        detail: t("roundTable.confirmations.deleteTopic.agents.detail", { count: onlyHere.length, names: new Intl.ListFormat(locale).format(onlyHere.map((agent) => agent.name)) }),
+      } : undefined,
+      onConfirm: async (withAgents) => {
+        await api.deleteTopic(topicId, withAgents ? onlyHere.map((agent) => agent.id) : []);
+        void refreshAgents().catch(() => undefined);
         const nextTopics = await api.topics();
         applyTopics(nextTopics);
         if (activeIdRef.current !== topicId) return;
@@ -420,6 +425,9 @@ export function RoundTable() {
       onSelect={openTopic}
       onSelectSearchResult={selectSearchResult}
       onCreate={() => { closeMobilePanel(); setNewTopicOpen(true); }}
+      onEdit={(id) => { closeMobilePanel(); setEditTopicId(id); }}
+      onReset={(id) => { closeMobilePanel(); resetTopic(id); }}
+      onDelete={(id) => { closeMobilePanel(); deleteTopic(id); }}
       onOpenSettings={() => { closeMobilePanel(); setSettingsOpen(true); }}
       onCollapse={() => setLeftPanelCollapsed(true)}
       onMobileClose={closeMobilePanel}
@@ -432,7 +440,7 @@ export function RoundTable() {
           <div className="round-table__topic-copy"><h1>{activeTopic?.title || t("roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t("roundTable.header.fallbackDescription")}</p>}</div>
         </div>
         <div className="round-table__actions">
-          <ConversationActions disabled={!activeId} onEdit={() => setEditTopicOpen(true)} onReset={() => void resetTopic()} onDelete={() => void deleteTopic()} />
+          <ConversationActions disabled={!activeId} onEdit={() => setEditTopicId(activeId)} onReset={() => activeId && resetTopic(activeId)} onDelete={() => activeId && deleteTopic(activeId)} />
         </div>
         <button className="round-table__mobile-participants" type="button" onClick={() => setMobilePanel("agents")} aria-label={t("roundTable.header.showParticipants")}><Icon name="checklist" /></button>
       </header>
@@ -500,10 +508,10 @@ export function RoundTable() {
     {conversationDialogOpen && <ConversationDialog agents={agents} onClose={() => setConversationDialogOpen(false)} onCall={callConversation} />}
     <NewTopicDialog open={newTopicOpen} onClose={() => setNewTopicOpen(false)} onCreate={createTopic} />
     <EditTopicDialog
-      open={editTopicOpen && Boolean(activeTopic)}
-      initialTitle={activeTopic?.title || ""}
-      initialDescription={activeTopic?.description || ""}
-      onClose={() => setEditTopicOpen(false)}
+      open={Boolean(editedTopic)}
+      initialTitle={editedTopic?.title || ""}
+      initialDescription={editedTopic?.description || ""}
+      onClose={() => setEditTopicId(undefined)}
       onSave={updateTopic}
     />
     <SettingsDialog open={settingsOpen} onClose={() => setSettingsOpen(false)} notificationPermission={notifications.permission} notificationsEnabled={notifications.enabled} onToggleNotifications={() => void notifications.toggle()} onSync={syncAll} />
@@ -515,6 +523,7 @@ export function RoundTable() {
       confirmIcon={confirmation?.confirmIcon || "check"}
       icon={confirmation?.icon || "help"}
       danger={confirmation?.danger}
+      option={confirmation?.option}
       onClose={() => setConfirmation(undefined)}
       onConfirm={confirmation?.onConfirm || (async () => undefined)}
     />

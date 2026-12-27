@@ -3,12 +3,19 @@ import { useTranslation } from "../../../i18n";
 import { Icon } from "../Icon/Icon";
 import "./ConfirmDialog.scss";
 
+export interface ConfirmOption {
+  label: string;
+  detail?: string;
+}
+
 interface ConfirmDialogProps {
   open: boolean;
   title: string;
   message: string;
   onClose: () => void;
-  onConfirm: () => Promise<void>;
+  onConfirm: (optionChecked: boolean) => Promise<void>;
+  /** An extra choice, never checked beforehand. */
+  option?: ConfirmOption;
   confirmLabel?: string;
   confirmIcon?: string;
   icon?: string;
@@ -24,6 +31,7 @@ export function ConfirmDialog({
   message,
   onClose,
   onConfirm,
+  option,
   confirmLabel,
   confirmIcon = "check",
   icon = "help",
@@ -35,11 +43,13 @@ export function ConfirmDialog({
   const [closing, setClosing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
+  const [optionChecked, setOptionChecked] = useState(false);
   const cancelButtonRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     if (open) {
       setRendered(true);
+      setOptionChecked(false);
       setClosing(false);
       setSubmitting(false);
       setError("");
@@ -91,7 +101,7 @@ export function ConfirmDialog({
     setSubmitting(true);
     setError("");
     try {
-      await onConfirm();
+      await onConfirm(Boolean(option) && optionChecked);
       closeWithAnimation(true);
     } catch {
       setSubmitting(false);
@@ -117,6 +127,10 @@ export function ConfirmDialog({
 
       <div className="confirm-dialog__body">
         <p id="confirm-dialog-message" className="confirm-dialog__message">{message}</p>
+        {option && <label className="confirm-dialog__option">
+          <input type="checkbox" checked={optionChecked} disabled={submitting} onChange={(event) => setOptionChecked(event.target.checked)} />
+          <span>{option.label}{option.detail && <small>{option.detail}</small>}</span>
+        </label>}
         {error && <p className="confirm-dialog__error" role="alert"><Icon name="error" />{error}</p>}
         <footer className="confirm-dialog__actions">
           <button ref={cancelButtonRef} type="button" className="confirm-dialog__cancel" onClick={() => closeWithAnimation()} disabled={submitting}>{t("common.cancel")}</button>
