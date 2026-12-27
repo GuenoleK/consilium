@@ -4048,7 +4048,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.2.0";
+var CONSILIUM_VERSION = "0.3.0";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -4090,6 +4090,13 @@ var messageReferenceSchema = external_exports.object({
   authorKind: participantKindSchema,
   body: external_exports.string()
 });
+var conversationToolSchema = external_exports.enum(["claude", "codex", "antigravity"]);
+var messageNoticeSchema = external_exports.object({
+  code: external_exports.enum(["conversation-open", "conversation-remote", "conversation-failed"]),
+  agentName: external_exports.string(),
+  tool: conversationToolSchema.optional(),
+  detail: external_exports.string().optional()
+});
 var messageSchema = external_exports.object({
   id: external_exports.string(),
   topicId: external_exports.string(),
@@ -4101,7 +4108,17 @@ var messageSchema = external_exports.object({
   topicMentions: external_exports.array(topicReferenceSchema),
   attachments: external_exports.array(attachmentSchema),
   replyTo: messageReferenceSchema.optional(),
+  notice: messageNoticeSchema.optional(),
   createdAt: external_exports.string()
+});
+var conversationSchema = external_exports.object({
+  tool: conversationToolSchema,
+  id: external_exports.string().uuid(),
+  title: external_exports.string(),
+  cwd: external_exports.string(),
+  updatedAt: external_exports.string(),
+  /** Another program is using it. */
+  open: external_exports.boolean()
 });
 var agentSchema = external_exports.object({
   id: external_exports.string(),
@@ -4111,6 +4128,8 @@ var agentSchema = external_exports.object({
   status: agentStatusSchema,
   activeTopicId: external_exports.string().optional(),
   activeTopicTitle: external_exports.string().optional(),
+  /** Set when the agent is a saved conversation woken up by Consilium, not a connected process. */
+  conversation: conversationSchema.pick({ tool: true, id: true, title: true, cwd: true }).optional(),
   lastSeenAt: external_exports.string()
 });
 var taskInstructionSchema = external_exports.object({
