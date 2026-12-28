@@ -4127,7 +4127,7 @@ var init_dist = __esm({
   "packages/core/dist/index.js"() {
     "use strict";
     init_zod();
-    CONSILIUM_VERSION = "0.4.4";
+    CONSILIUM_VERSION = "0.4.5";
     AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
     MAX_ATTACHMENT_MB = 25;
@@ -4160,7 +4160,9 @@ var init_dist = __esm({
       createdAt: external_exports.string(),
       updatedAt: external_exports.string(),
       messageCount: external_exports.number().int().nonnegative(),
-      participantIds: external_exports.array(external_exports.string())
+      participantIds: external_exports.array(external_exports.string()),
+      /** Put aside by the user: kept whole, but out of the list. */
+      archivedAt: external_exports.string().datetime().optional()
     });
     messageReferenceSchema = external_exports.object({
       id: external_exports.string(),
@@ -4222,7 +4224,9 @@ var init_dist = __esm({
         model: external_exports.string().optional(),
         effort: external_exports.string().optional(),
         /** Its tool creates it with the first message, and only then gives its real identifier. */
-        fresh: external_exports.boolean().optional()
+        fresh: external_exports.boolean().optional(),
+        /** It is open in its own tool: Consilium cannot wake it up for now. */
+        open: external_exports.boolean().optional()
       }).optional(),
       lastSeenAt: external_exports.string()
     });

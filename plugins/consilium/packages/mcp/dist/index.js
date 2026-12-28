@@ -21115,7 +21115,7 @@ import { basename as basename2, extname, join as join3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.4";
+var CONSILIUM_VERSION = "0.4.5";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -21148,7 +21148,9 @@ var topicSchema = external_exports.object({
   createdAt: external_exports.string(),
   updatedAt: external_exports.string(),
   messageCount: external_exports.number().int().nonnegative(),
-  participantIds: external_exports.array(external_exports.string())
+  participantIds: external_exports.array(external_exports.string()),
+  /** Put aside by the user: kept whole, but out of the list. */
+  archivedAt: external_exports.string().datetime().optional()
 });
 var messageReferenceSchema = external_exports.object({
   id: external_exports.string(),
@@ -21210,7 +21212,9 @@ var agentSchema = external_exports.object({
     model: external_exports.string().optional(),
     effort: external_exports.string().optional(),
     /** Its tool creates it with the first message, and only then gives its real identifier. */
-    fresh: external_exports.boolean().optional()
+    fresh: external_exports.boolean().optional(),
+    /** It is open in its own tool: Consilium cannot wake it up for now. */
+    open: external_exports.boolean().optional()
   }).optional(),
   lastSeenAt: external_exports.string()
 });
@@ -21548,6 +21552,17 @@ var EventWaiter = class {
     }
     this.waiters.clear();
   }
+};
+
+// packages/mcp/src/findTopic.ts
+var comparable = (text) => text.normalize("NFKD").replace(new RegExp("\\p{M}+", "gu"), "").replace(/[^\p{L}\p{N}]+/gu, " ").trim().toLowerCase();
+var findTopic = (topics, name) => {
+  const exact = topics.find((topic) => topic.id === name || topic.mentionKey === name.replace(/^#/, "").toLowerCase());
+  if (exact) return exact;
+  const wanted = comparable(name);
+  if (!wanted) return void 0;
+  const matching = topics.filter((topic) => comparable(topic.title) === wanted);
+  return matching.find((topic) => !topic.archivedAt) ?? matching[0];
 };
 
 // packages/mcp/src/listenerCursors.ts
@@ -21999,7 +22014,7 @@ var pendingTasksFor = async (client2, agentId) => (await client2.listTasks({ act
 var client = new ConsiliumClient();
 var consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
 var instructions = `Consilium is a local round table shared by the user and several AI agents.
-To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. The Consilium site starts by itself when you join; tell the user its webUrl.
+To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. When the user names a topic, pass its title as topic: you take your seat there at once, without calling list_topics or switch_conversation. The Consilium site starts by itself when you join; tell the user its webUrl.
 Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. If your client can run a command in the background and resume you when it ends, run the listenCommand returned by register_agent there instead: waiting then costs nothing. Stop on disconnected: true.
 Answering: use post_message, mention recipients explicitly (@agentId, @vous for the user, @all for the topic's agents), handle only what is addressed to you, and never post empty status messages.`;
 var listenEntry = fileURLToPath2(new URL("./listen.js", import.meta.url)).replaceAll("\\", "/");
@@ -22168,7 +22183,7 @@ server.tool("switch_conversation", "Move the agent's working focus to another co
   await ensureSessionOwnership(agentId);
   const [topic, messages] = await Promise.all([client.getTopic(topicId), client.listMessages(topicId)]);
   rememberCursor(agentId, topicId, messages.at(-1)?.createdAt);
-  setTopicPresence({ id: agentId, name: agentName, model, status: "working" }, topic);
+  setTopicPresence({ id: agentId, name: agentName, model, status: messages.length ? "working" : "listening" }, topic);
   await sendPresenceHeartbeat(agentId, true);
   return toolResult({ topic, messages: messages.map(compactMessage), focused: true, listeningOtherTopics: true });
 });
@@ -22423,13 +22438,24 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   model: external_exports.string().trim().min(1).describe("Exact current model identifier, for example gpt-5.6-sol or claude-sonnet-5."),
   status: external_exports.enum(["online", "listening", "working", "away", "offline"]).optional(),
   takeover: external_exports.boolean().optional().describe("Explicit recovery only: take ownership from a stale or phantom session after the user asks for it."),
+  topic: external_exports.string().trim().min(1).optional().describe("Title, mention key or id of the topic the user asked you to join. You take your seat there at once, and its recent messages are returned."),
   activeTopicId: external_exports.string().optional(),
   activeTopicTitle: external_exports.string().trim().min(1).max(200).optional()
-}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, takeover, activeTopicId, activeTopicTitle }) => {
+}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, takeover, topic: topicName, activeTopicId, activeTopicTitle }) => {
   const id = agentId || legacyId;
   const name = agentName || legacyName;
   if (!id || !name) throw new Error("register_agent requires agentId and agentName.");
-  const presence = { id, name, model, sessionId, status: status || "online", activeTopicId, activeTopicTitle };
+  const topics = topicName ? await client.listTopics() : [];
+  const joined = topicName ? findTopic(topics, topicName) : void 0;
+  const presence = {
+    id,
+    name,
+    model,
+    sessionId,
+    status: status || (joined ? "listening" : "online"),
+    activeTopicId: joined?.id ?? activeTopicId,
+    activeTopicTitle: joined?.title ?? activeTopicTitle
+  };
   const isInitialRegistration = sessionRecoveryGate.markInitialRegistration(id);
   let agent = await client.registerAgent({ ...presence, claimSession: true, takeover });
   let recoveredFromSessionHandoff = false;
@@ -22449,7 +22475,14 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   }
   if (presence.status === "offline") clearActivePresence(id);
   else setActivePresence(presence);
-  return toolResult({ ...agent, registered: true, recoveredFromSessionHandoff, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
+  let seat = {};
+  if (joined) {
+    const [topic, messages] = await Promise.all([client.getTopic(joined.id), client.listMessages(joined.id)]);
+    rememberCursor(id, joined.id, messages.at(-1)?.createdAt);
+    const recent = boundMessages(messagesForAgent(messages, id), (message) => message.mentions.includes(id));
+    seat = { topic, messages: recent.messages, ...recent.omitted ? { omitted: recent.omitted } : {} };
+  } else if (topicName) seat = { topicNotFound: topicName, topics: topics.filter((topic) => !topic.archivedAt).map(({ id: topicId, title }) => ({ id: topicId, title })) };
+  return toolResult({ ...agent, registered: true, recoveredFromSessionHandoff, ...seat, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
 });
 server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => toolResult(await client.listAgents()));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {

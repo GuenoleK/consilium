@@ -7040,7 +7040,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.4";
+var CONSILIUM_VERSION = "0.4.5";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -7077,7 +7077,9 @@ var topicSchema = external_exports.object({
   createdAt: external_exports.string(),
   updatedAt: external_exports.string(),
   messageCount: external_exports.number().int().nonnegative(),
-  participantIds: external_exports.array(external_exports.string())
+  participantIds: external_exports.array(external_exports.string()),
+  /** Put aside by the user: kept whole, but out of the list. */
+  archivedAt: external_exports.string().datetime().optional()
 });
 var messageReferenceSchema = external_exports.object({
   id: external_exports.string(),
@@ -7139,7 +7141,9 @@ var agentSchema = external_exports.object({
     model: external_exports.string().optional(),
     effort: external_exports.string().optional(),
     /** Its tool creates it with the first message, and only then gives its real identifier. */
-    fresh: external_exports.boolean().optional()
+    fresh: external_exports.boolean().optional(),
+    /** It is open in its own tool: Consilium cannot wake it up for now. */
+    open: external_exports.boolean().optional()
   }).optional(),
   lastSeenAt: external_exports.string()
 });
@@ -7697,6 +7701,7 @@ var createClaudeConversations = (configDirectory = process.env.CLAUDE_CONFIG_DIR
 // packages/server/src/conversations/conversationCaller.ts
 var contextMessages = 20;
 var contextCharacters = 8e3;
+var openCheckIntervalMs = 2e4;
 var everyone = /* @__PURE__ */ new Set(["all", "tous"]);
 var unreadMessages = (messages, agentId, { lastReadId, fresh }) => {
   const lastRead = fresh ? -1 : messages.findLastIndex((message) => lastReadId ? message.id === lastReadId : message.authorId === agentId);
@@ -7736,6 +7741,35 @@ var ConversationCaller = class {
   waiting = /* @__PURE__ */ new Map();
   lastReadIds = /* @__PURE__ */ new Map();
   calls = /* @__PURE__ */ new Map();
+  /** Those that their tool itself refused: only an answer tells that they are free again. */
+  refused = /* @__PURE__ */ new Set();
+  watchers = 0;
+  watchTimer;
+  checking;
+  /** Keeps the table true while someone looks at it. Returns what ends it. */
+  watchOpen() {
+    if (++this.watchers === 1) {
+      void this.checkOpen();
+      this.watchTimer = setInterval(() => void this.checkOpen(), openCheckIntervalMs);
+      this.watchTimer.unref();
+    }
+    return () => {
+      if (--this.watchers === 0) clearInterval(this.watchTimer);
+    };
+  }
+  /** Asks the tools which of the seated conversations they hold. */
+  checkOpen() {
+    this.checking ??= (async () => {
+      for (const { id, status, conversation } of await this.store.listAgents()) {
+        if (!conversation || conversation.fresh || status === "offline" || this.calls.has(id) || this.refused.has(id)) continue;
+        const open2 = await this.tools[conversation.tool].isOpen(conversation.id).catch(() => void 0);
+        if (open2 !== void 0 && !this.calls.has(id)) await this.store.setConversationOpen(id, open2);
+      }
+    })().catch((error) => console.error(error)).finally(() => {
+      this.checking = void 0;
+    });
+    return this.checking;
+  }
   /** Only the user wakes a conversation: two of them could otherwise call each other endlessly. */
   async deliver(message, { remote = false } = {}) {
     if (message.authorKind !== "human") return;
@@ -7779,19 +7813,25 @@ var ConversationCaller = class {
     await this.store.setConversationActivity(agentId, topic);
     try {
       if (!conversation.fresh && await tool.isOpen(conversation.id)) {
+        await this.store.setConversationOpen(agentId, true);
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }
+      if (!this.refused.has(agentId)) await this.store.setConversationOpen(agentId, false);
       const { fresh, cwd, model, effort } = conversation;
       const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
       const prompt = buildPrompt(agent, topic, messages);
       const { id, answer } = fresh ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal) : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
+      this.refused.delete(agentId);
+      await this.store.setConversationOpen(agentId, false);
       if (fresh) await this.store.setConversationCreated(agentId, conversation.id, id);
       if (messages.length) this.lastReadIds.set(`${id}:${topicId}`, messages.at(-1).id);
       if (!signal.aborted) await this.post(topicId, agent, answer);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ConversationOpenError) {
+        this.refused.add(agentId);
+        await this.store.setConversationOpen(agentId, true);
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }
@@ -8145,6 +8185,16 @@ var ConsiliumStore = class {
     if (agentsChanged) this.emit("agents");
     return topic;
   }
+  /** Everything in it is kept, and its date does not change: it goes back to its place when it is restored. */
+  async setTopicArchived(id, archived) {
+    await this.ensureLoaded();
+    const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
+    if (!topic || Boolean(topic.archivedAt) === archived) return topic;
+    topic.archivedAt = archived ? now() : void 0;
+    await this.persist();
+    this.emit("topics", id);
+    return topic;
+  }
   async resetTopic(id) {
     await this.ensureLoaded();
     const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
@@ -8260,6 +8310,7 @@ var ConsiliumStore = class {
     else this.messagesByTopic.set(message.topicId, [message]);
     topic.updatedAt = message.createdAt;
     topic.messageCount += 1;
+    if (input.authorKind === "human") topic.archivedAt = void 0;
     if (input.authorKind !== "system") topic.participantIds = [.../* @__PURE__ */ new Set([...topic.participantIds, input.authorId])];
     await this.persist();
     this.emit("messages", topic.id);
@@ -8351,6 +8402,7 @@ var ConsiliumStore = class {
     );
     if (found && (sessionSuperseded || activeSessionCannotBeClaimed)) return found;
     const agent = { ...normalizedInput, lastSeenAt: now() };
+    const joinedTopicId = agent.status !== "offline" && agent.activeTopicId !== found?.activeTopicId ? agent.activeTopicId : void 0;
     if (found) {
       const wasStale = activeAgentStatuses.has(found.status) && !hasFreshPresence(found);
       const nextSessionId = agent.sessionId ? agent.sessionId : input.claimSession ? void 0 : found.sessionId;
@@ -8373,13 +8425,19 @@ var ConsiliumStore = class {
       if (durableChanged || wasStale) {
         this.emit("agents");
       }
+      await this.seatIn(joinedTopicId, agent.id);
       return found;
     }
     if (!input.claimSession && this.deletedSessions.has(`${agent.id}:${agent.sessionId}`)) return { ...agent, status: "offline" };
     this.snapshot.agents.push(agent);
     await this.persist();
     this.emit("agents");
+    await this.seatIn(joinedTopicId, agent.id);
     return agent;
+  }
+  /** The topic may have been deleted in the meantime. */
+  async seatIn(topicId, agentId) {
+    if (topicId && this.snapshot.topics.some((topic) => topic.id === topicId)) await this.addParticipant(topicId, agentId);
   }
   forgetSession({ id, sessionId }) {
     if (sessionId) this.deletedSessions.add(`${id}:${sessionId}`);
@@ -8407,6 +8465,14 @@ var ConsiliumStore = class {
     await this.persist();
     this.emit("agents");
     return agent;
+  }
+  /** Whether its own tool holds this conversation, so that the table does not show it as available. */
+  async setConversationOpen(agentId, open2) {
+    const agent = await this.getAgent(agentId);
+    if (!agent?.conversation || Boolean(agent.conversation.open) === open2) return;
+    agent.conversation = { ...agent.conversation, open: open2 || void 0 };
+    await this.persist();
+    this.emit("agents");
   }
   /** The tool of a new agent created its conversation: it is called by its real identifier from now on. */
   async setConversationCreated(agentId, temporaryId, id) {
@@ -8735,6 +8801,7 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
       const unsubscribe = store.subscribe((event) => {
         enqueue(() => stream2.writeSSE({ event: "update", data: JSON.stringify(event) }));
       });
+      const stopWatching = caller.watchOpen();
       const keepalive = setInterval(() => {
         enqueue(() => stream2.writeSSE({ event: "ping", data: "" }));
       }, 25e3);
@@ -8742,6 +8809,7 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
         stream2.onAbort(() => {
           closed = true;
           clearInterval(keepalive);
+          stopWatching();
           unsubscribe();
           resolveAbort();
         });
@@ -8764,6 +8832,12 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     const topic = await store.updateTopic(context.req.param("id"), input);
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
   });
+  for (const [action, archived] of [["archive", true], ["unarchive", false]]) {
+    app.post(`/api/topics/:id/${action}`, async (context) => {
+      const topic = await store.setTopicArchived(context.req.param("id"), archived);
+      return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
+    });
+  }
   app.post("/api/topics/:id/reset", async (context) => {
     const topic = await store.resetTopic(context.req.param("id"));
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
@@ -8810,8 +8884,8 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     }).parse(await context.req.json());
     const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId && !conversation.inviteOnly);
     if (!found) return context.json({ error: "Conversation not found" }, 404);
-    const { tool, id, title, cwd } = found;
-    return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
+    const { tool, id, title, cwd, open: open2 } = found;
+    return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd, ...open2 ? { open: open2 } : {} }), 201);
   });
   const listAgentTools = async () => (await Promise.all(Object.entries(conversationTools).map(async ([tool, { models: models2 }]) => {
     const found = await models2();
