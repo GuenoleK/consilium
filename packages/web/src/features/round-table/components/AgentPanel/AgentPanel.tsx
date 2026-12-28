@@ -275,9 +275,9 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
 
   return <aside className={`agent-panel${collapsed ? " agent-panel--rail" : ""}${beside ? " agent-panel--beside" : ""}`} aria-label={t("agentPanel.header.eyebrow")}>
     <div className="agent-panel__header">
-      <button className="agent-panel__toggle" type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}><Icon name={collapsed ? "left_panel_close" : "right_panel_close"} /></button>
-      <strong className="agent-panel__count">{t("agentPanel.header.participants", { count: participantCount })}</strong>
       <button className={refreshing ? "agent-panel__refresh agent-panel__refresh--loading" : "agent-panel__refresh"} type="button" disabled={refreshing} onClick={() => void runSpinCycle(onRefreshAgents)} aria-label={t("agentPanel.header.refresh")} title={t("agentPanel.header.refresh")}><Icon name="refresh" /></button>
+      <strong className="agent-panel__count">{t("agentPanel.header.participants", { count: participantCount })}</strong>
+      <button className="agent-panel__toggle" type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}><Icon name={collapsed ? "left_panel_close" : "right_panel_close"} /></button>
       <button className="agent-panel__mobile-close" type="button" onClick={onMobileClose} aria-label={t("agentPanel.header.closeParticipants")}><Icon name="close" /></button>
     </div>
     {table}
