@@ -185,6 +185,14 @@ test("attachments enforce safe Content-Disposition and sandbox headers", async (
     assert.equal(htmlResp.headers.get("x-content-type-options"), "nosniff");
     assert.match(htmlResp.headers.get("content-security-policy") || "", /sandbox/);
 
+    const pageResp = await app.request(`http://consilium.test/api/attachments/${html.id}/page`);
+    assert.equal(pageResp.status, 200);
+    assert.match(await pageResp.text(), /:where\(html\) \{ scrollbar-width: thin/);
+    const policy = pageResp.headers.get("content-security-policy") || "";
+    assert.match(policy, /^sandbox allow-scripts allow-forms; default-src 'none'/);
+    assert.doesNotMatch(policy, /allow-same-origin|connect-src|https?:/);
+    assert.equal((await app.request(`http://consilium.test/api/attachments/${svg.id}/page`)).status, 404);
+
     const svgResp = await app.request(`http://consilium.test/api/attachments/${svg.id}`);
     assert.match(svgResp.headers.get("content-disposition") || "", /^attachment;/);
 

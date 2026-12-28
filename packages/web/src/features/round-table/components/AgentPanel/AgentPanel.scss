@@ -42,7 +42,14 @@
 @keyframes agent-panel-spin { to { transform: rotate(360deg); } }
 /* The text keeps its width while the panel opens: it is uncovered, not squeezed. */
 @media (min-width: 721px) {
-  .agent-panel__details { width: 384px; animation: agent-panel-details .35s ease-out .15s both; }
+  .agent-panel { --room: calc(var(--panel-width, 400px) - 16px); }
+  .agent-panel__details { --details: min(var(--room), 504px); width: var(--details); margin-left: calc((var(--room) - var(--details)) / 2); animation: agent-panel-details .35s ease-out .15s both; }
+}
+.agent-panel--beside {
+  display: grid; grid-template-columns: calc(var(--room) - 480px) 480px; grid-template-rows: auto 1fr;
+  .agent-panel__header { grid-column: 1 / -1; }
+  .table-stage { position: sticky; top: 0; align-self: center; }
+  .agent-panel__details { align-self: start; width: 480px; margin-left: 0; padding-top: 32px; }
 }
 @keyframes agent-panel-details { from { opacity: 0; } to { opacity: 1; } }
 @media (prefers-reduced-motion: reduce) { .agent-panel__details { animation: none; } .agent-panel__tabs::before { transition: none; } }

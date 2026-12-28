@@ -64,6 +64,17 @@ const copyRichText = async (element: HTMLElement, fallback: string) => {
 
 type CopyFeedback = { messageId: string; status: "copied" | "failed" };
 
+/** The row at the top of the thread, and the line it shows there: a part of the row, or the space above it. */
+type ReadingPlace = { row: Element; part: number; above: number };
+
+const readingPlace = (list: HTMLElement): ReadingPlace | undefined => {
+  const top = list.getBoundingClientRect().top;
+  const row = Array.from(list.children).find((child) => child.getBoundingClientRect().bottom > top);
+  if (!row) return undefined;
+  const box = row.getBoundingClientRect();
+  return { row, part: Math.max(0, top - box.top) / box.height, above: Math.max(0, box.top - top) };
+};
+
 const RECENT_MS = 15_000;
 type Arrival = "born" | "arriving";
 
@@ -79,6 +90,7 @@ export const MessageList = memo(function MessageList({
   onLoadOlder,
   onReply,
   onOpenTopic,
+  onOpenCreation,
 }: {
   topicId?: string;
   ready: boolean;
@@ -91,6 +103,7 @@ export const MessageList = memo(function MessageList({
   onLoadOlder: () => Promise<void>;
   onReply: (message: Message) => void;
   onOpenTopic: (topicId: string) => void;
+  onOpenCreation: (messageId: string, attachmentId: string) => void;
 }) {
   const { t, locale } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
@@ -99,6 +112,9 @@ export const MessageList = memo(function MessageList({
   const initializedRef = useRef(false);
   const prependScrollPositionRef = useRef<{ height: number; top: number } | undefined>(undefined);
   const isPrependingRef = useRef(false);
+  const readingPlaceRef = useRef<ReadingPlace | undefined>(undefined);
+  const observedSizeRef = useRef({ width: 0, height: 0 });
+  const restoredTopRef = useRef<number | undefined>(undefined);
   const messageRefs = useRef(new Map<string, HTMLElement>());
   const bodyRefs = useRef(new Map<string, HTMLDivElement>());
   const copyFeedbackTimerRef = useRef<number | undefined>(undefined);
@@ -145,10 +161,20 @@ export const MessageList = memo(function MessageList({
   }, [thinking.length]);
 
   // A decision or a longer draft takes room from the thread: keep its end in view.
+  // A new width moves every line: keep the one being read in place.
   useEffect(() => {
     const list = listRef.current;
     if (!list) return;
-    const observer = new ResizeObserver(() => { if (shouldFollowRef.current) list.scrollTop = list.scrollHeight; });
+    const observer = new ResizeObserver(() => {
+      const place = readingPlaceRef.current;
+      if (shouldFollowRef.current) list.scrollTop = list.scrollHeight;
+      else if (list.clientWidth !== observedSizeRef.current.width && place?.row.isConnected) {
+        const box = place.row.getBoundingClientRect();
+        list.scrollTop += box.top + place.part * box.height - place.above - list.getBoundingClientRect().top;
+        restoredTopRef.current = list.scrollTop;
+      }
+      observedSizeRef.current = { width: list.clientWidth, height: list.clientHeight };
+    });
     observer.observe(list);
     return () => observer.disconnect();
   }, []);
@@ -245,6 +271,11 @@ export const MessageList = memo(function MessageList({
     ref={listRef}
     onScroll={(event) => {
       const list = event.currentTarget;
+      const { width, height } = observedSizeRef.current;
+      // Not a gesture: the thread has just been put back, or is about to be.
+      if (list.scrollTop === restoredTopRef.current || list.clientWidth !== width || list.clientHeight !== height) return;
+      restoredTopRef.current = undefined;
+      readingPlaceRef.current = readingPlace(list);
       shouldFollowRef.current = list.scrollHeight - list.scrollTop - list.clientHeight < 80;
     }}
   >
@@ -266,6 +297,7 @@ export const MessageList = memo(function MessageList({
           onReply={onReply}
           onCopy={(candidate) => void copyMessage(candidate)}
           onOpenTopic={onOpenTopic}
+          onOpenCreation={onOpenCreation}
         />
       </div>;
     })}

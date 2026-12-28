@@ -1,0 +1,9 @@
+.panel-resizer {
+  position: absolute; z-index: 7; top: 0; right: calc(var(--right) - 10px); bottom: 0; display: grid; place-items: center; width: 20px; outline: 0; cursor: col-resize; touch-action: none; animation: panel-resizer-arrive .2s ease-out .4s both;
+  &::before { width: 6px; height: 44px; border-radius: 99px; background: #8fa89c; content: ""; transition: height .2s var(--cs-ease-out), background-color .15s; }
+  &:hover::before, &:focus-visible::before { height: 64px; background: var(--cs-color-accent); }
+  &:focus-visible::before { outline: 2px solid var(--cs-color-accent); outline-offset: 3px; }
+}
+.round-table--resizing .panel-resizer::before { height: 64px; background: var(--cs-color-accent); }
+@keyframes panel-resizer-arrive { from { opacity: 0; } to { opacity: 1; } }
+@media (prefers-reduced-motion: reduce) { .panel-resizer { animation: none; &::before { transition: none; } } }

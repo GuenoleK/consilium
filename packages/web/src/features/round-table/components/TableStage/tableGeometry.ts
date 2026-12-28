@@ -11,6 +11,8 @@ export interface StageGeometry {
   /** Radius of the felt, rim excluded. */
   felt: number;
   seats: SeatPlace[];
+  /** Growth of the round table and its tokens. The names grow less. */
+  scale: number;
 }
 
 const RIM = 9;
@@ -20,10 +22,11 @@ const RAIL_STEP = 62;
 const ARC_RADIUS = 309;
 
 /** Seats are given in order; in the round layout the first one is at the bottom, facing the user. */
-export const tableGeometry = (layout: StageLayout, seatCount: number, width: number): StageGeometry => {
+export const tableGeometry = (layout: StageLayout, seatCount: number, width: number, growth = 1): StageGeometry => {
+  const scale = layout === "round" ? growth : 1;
   if (layout === "rail") {
     const center = { x: width / 2, y: 38 + (seatCount - 1) * RAIL_STEP / 2 };
-    return { layout, width, height: 76 + (seatCount - 1) * RAIL_STEP, center, felt: 21,
+    return { layout, width, height: 76 + (seatCount - 1) * RAIL_STEP, center, felt: 21, scale,
       seats: Array.from({ length: seatCount }, (_, index) => ({ x: width / 2, y: 38 + index * RAIL_STEP, outX: 1, outY: 0 })) };
   }
   if (layout === "arc") {
@@ -35,15 +38,15 @@ export const tableGeometry = (layout: StageLayout, seatCount: number, width: num
       const distance = Math.hypot(x - center.x, y - center.y);
       return { x, y, outX: (x - center.x) / distance, outY: (y - center.y) / distance };
     });
-    return { layout, width, height: 126, center, felt: ARC_RADIUS - RIM, seats };
+    return { layout, width, height: 126, center, felt: ARC_RADIUS - RIM, seats, scale };
   }
-  const center = { x: width / 2, y: 206 };
-  return { layout, width, height: 418, center, felt: ROUND_TABLE_RADIUS - RIM,
+  const center = { x: width / 2, y: 206 * scale };
+  return { layout, width, height: Math.round(418 * scale), center, felt: ROUND_TABLE_RADIUS * scale - RIM, scale,
     seats: Array.from({ length: seatCount }, (_, index) => {
       const angle = Math.PI / 2 + index / seatCount * 2 * Math.PI;
       const outX = Math.cos(angle);
       const outY = Math.sin(angle);
-      return { x: center.x + ROUND_SEAT_RADIUS * outX, y: center.y + ROUND_SEAT_RADIUS * outY, outX, outY };
+      return { x: center.x + ROUND_SEAT_RADIUS * scale * outX, y: center.y + ROUND_SEAT_RADIUS * scale * outY, outX, outY };
     }) };
 };
 
@@ -51,15 +54,18 @@ export interface SeatLabel { left: number; width: number; above: boolean; lines:
 
 const LABEL_START = 28;
 const LABEL_LINE = 18;
+export const textScale = (scale: number) => 1 + (scale - 1) * .4;
 const LABEL_GAP = 5;
 const TOKEN_HALF = 24;
 
 /** Room for the name around the round table, from its seat: never on the table, outside the stage, nor on a neighbour. */
-export const seatLabel = ({ center, felt, seats, width }: StageGeometry, place: SeatPlace, wanted: number): SeatLabel => {
+export const seatLabel = ({ center, felt, seats, width, scale }: StageGeometry, place: SeatPlace, wanted: number): SeatLabel => {
   const above = place.outY < -.35;
+  const start = LABEL_START * scale;
+  const tokenHalf = TOKEN_HALF * scale;
   const boxFor = (lines: 1 | 2) => {
-    const height = (lines + 1) * LABEL_LINE;
-    const top = place.y + (above ? -LABEL_START - height : LABEL_START);
+    const height = (lines + 1) * LABEL_LINE * textScale(scale);
+    const top = place.y + (above ? -start - height : start);
     const middle = place.x + place.outX * 12;
     let left = Math.max(LABEL_GAP, middle - wanted / 2);
     let right = Math.min(width - LABEL_GAP, middle + wanted / 2);
@@ -75,8 +81,8 @@ export const seatLabel = ({ center, felt, seats, width }: StageGeometry, place: 
   };
   const tall = boxFor(2);
   const crowded = seats.some((seat) => seat !== place
-    && seat.x + TOKEN_HALF > tall.left && seat.x - TOKEN_HALF < tall.right
-    && seat.y + TOKEN_HALF > tall.top && seat.y - TOKEN_HALF < tall.bottom);
+    && seat.x + tokenHalf > tall.left && seat.x - tokenHalf < tall.right
+    && seat.y + tokenHalf > tall.top && seat.y - tokenHalf < tall.bottom);
   const { left, right } = crowded ? boxFor(1) : tall;
   return { left: left - place.x, width: right - left, above, lines: crowded ? 1 : 2 };
 };

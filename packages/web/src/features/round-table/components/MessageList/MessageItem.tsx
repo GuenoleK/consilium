@@ -10,7 +10,9 @@ import { AgentToken } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
 import { ThinkingDots } from "../AgentTypingIndicator/ThinkingDots";
 import { conversationToolNames } from "../ConversationDialog/conversationTools";
+import { creationKind } from "../CreationPanel/creations";
 import { MediaGallery } from "./MediaGallery";
+import { PageCard } from "./PageCard";
 
 const formatTime = (value: string, locale: string) =>
   new Intl.DateTimeFormat(locale, { hour: "2-digit", minute: "2-digit" }).format(new Date(value));
@@ -18,7 +20,6 @@ const fileExtension = (name: string, fallback: string) =>
   name.includes(".") ? name.split(".").pop()?.toUpperCase() : fallback;
 
 const renderAttachment = (attachment: Message["attachments"][number], t: Translate, locale: string) => {
-  if (attachment.mediaType.startsWith("image/") || attachment.mediaType.startsWith("video/")) return null;
   const url = api.attachmentUrl(attachment.id);
   if (attachment.mediaType.startsWith("audio/")) {
     return <div className="message-list__media"><audio src={url} controls preload="metadata" /><a href={url} target="_blank" rel="noreferrer">{attachment.name}</a></div>;
@@ -43,6 +44,7 @@ export interface MessageItemProps {
   onReply: (message: Message) => void;
   onCopy: (message: Message) => void;
   onOpenTopic: (topicId: string) => void;
+  onOpenCreation: (messageId: string, attachmentId: string) => void;
 }
 
 export const MessageItem = memo(function MessageItem({
@@ -56,6 +58,7 @@ export const MessageItem = memo(function MessageItem({
   onReply,
   onCopy,
   onOpenTopic,
+  onOpenCreation,
 }: MessageItemProps) {
   const { t, locale } = useTranslation();
   const displayName = useAuthorName();
@@ -74,7 +77,7 @@ export const MessageItem = memo(function MessageItem({
       <header>
         <strong>{authorDisplay}</strong>
         <span>{formatTime(message.createdAt, locale)}</span>
-        {message.authorKind === "agent" && message.mentions.includes(HUMAN_MENTION) && <em>{t("messageList.toYou")}</em>}
+        {message.authorKind === "agent" && message.mentions.includes(HUMAN_MENTION) && <em title={t("messageList.toYou")}>{t("messageList.toYou")}</em>}
       </header>
       {message.replyTo && <button
         className="message-list__reply"
@@ -87,10 +90,10 @@ export const MessageItem = memo(function MessageItem({
         <span><strong>{displayName(message.replyTo)}</strong><small>{message.replyTo.body || t("common.attachment")}</small></span>
       </button>}
       {message.attachments.length > 0 && <>
-        <MediaGallery attachments={message.attachments} />
+        <MediaGallery attachments={message.attachments} onOpen={(attachmentId) => onOpenCreation(message.id, attachmentId)} />
         <div className="message-list__attachments">
           {message.attachments
-            .filter((attachment) => !attachment.mediaType.startsWith("image/") && !attachment.mediaType.startsWith("video/"))
+            .filter((attachment) => !creationKind(attachment))
             .map((attachment) => <div key={attachment.id}>{renderAttachment(attachment, t, locale)}</div>)}
         </div>
       </>}
@@ -100,6 +103,7 @@ export const MessageItem = memo(function MessageItem({
       >
         <RichText topicReferences={message.topicMentions} onTopicReference={onOpenTopic}>{body}</RichText>
       </div></div>}
+      {message.attachments.filter((attachment) => creationKind(attachment) === "page").map((attachment) => <PageCard key={attachment.id} attachment={attachment} onOpen={() => onOpenCreation(message.id, attachment.id)} />)}
       <div className="message-list__actions">
         <button
           className="message-list__action message-list__reply-action"

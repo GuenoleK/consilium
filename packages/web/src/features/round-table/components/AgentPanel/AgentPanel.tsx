@@ -104,11 +104,13 @@ interface AgentPanelProps {
   table?: ReactNode;
   decisions?: ReactNode;
   collapsed: boolean;
+  /** The panel is wide enough for the tasks to stand beside the table. */
+  beside: boolean;
   onToggle: () => void;
   onMobileClose?: () => void;
 }
 
-export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, table, decisions, collapsed, onToggle, onMobileClose }: AgentPanelProps) {
+export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect, onDeleteAgent, onAddParticipant, onRemoveParticipant, onRefreshAgents, onCreateTask, onTaskInstruction, onCancelTask, onArchiveTask, onUnarchiveTask, onDeleteTask, table, decisions, collapsed, beside, onToggle, onMobileClose }: AgentPanelProps) {
   const { t, locale } = useTranslation();
   const { spinning: refreshing, runSpinCycle } = useSpinCycle();
   const [tab, setTab] = useState<PanelTab>("tasks");
@@ -271,7 +273,7 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
 
   const toggleLabel = t(collapsed ? "roundTable.header.showParticipants" : "roundTable.header.collapseParticipants");
 
-  return <aside className={`agent-panel${collapsed ? " agent-panel--rail" : ""}`} aria-label={t("agentPanel.header.eyebrow")}>
+  return <aside className={`agent-panel${collapsed ? " agent-panel--rail" : ""}${beside ? " agent-panel--beside" : ""}`} aria-label={t("agentPanel.header.eyebrow")}>
     <div className="agent-panel__header">
       <button className="agent-panel__toggle" type="button" onClick={onToggle} aria-expanded={!collapsed} aria-label={toggleLabel} title={toggleLabel}><Icon name={collapsed ? "left_panel_close" : "right_panel_close"} /></button>
       <strong className="agent-panel__count">{t("agentPanel.header.participants", { count: participantCount })}</strong>

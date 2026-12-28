@@ -1,0 +1,10 @@
+.page-card {
+  display: block; width: 420px; max-width: 100%; margin: 6px 0 10px; padding: 0; overflow: hidden; border: 1px solid var(--cs-color-border); border-radius: 16px; background: var(--cs-color-surface-soft); color: inherit; text-align: left; container-type: inline-size; transition: border-color .15s, box-shadow .15s;
+  &:hover { border-color: var(--cs-color-accent); box-shadow: var(--cs-shadow-card); }
+  &:focus-visible { outline: 2px solid var(--cs-color-accent); outline-offset: 2px; }
+  /* The page is drawn at two and a half times the size of the card, then reduced to it. */
+  &__preview { position: relative; display: block; width: 100cqw; height: 60cqw; overflow: hidden; background: #fff; iframe { position: absolute; top: 0; left: 0; width: 250%; height: 250%; border: 0; transform: scale(.4); transform-origin: 0 0; pointer-events: none; } }
+  &__caption { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 12px 14px; strong { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } }
+  &__try { display: flex; flex: none; align-items: center; gap: 6px; color: var(--cs-color-accent); font-weight: 700; .icon { font-size: 19px; } }
+}
+@media (prefers-reduced-motion: reduce) { .page-card { transition: none; } }

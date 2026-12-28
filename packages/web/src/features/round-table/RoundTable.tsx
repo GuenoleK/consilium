@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState } from "react";
+import { useCallback, useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import type { Agent, Conversation, Message, Topic } from "@consilium/core";
 import { api, HUMAN_MENTION } from "../../core/api";
 import { useTranslation } from "../../i18n";
@@ -9,15 +9,18 @@ import { useSystemNotifications, type AttentionEvent } from "../notifications/us
 import { AgentPanel } from "./components/AgentPanel/AgentPanel";
 import { AuthorizationBubble } from "./components/AuthorizationBubble/AuthorizationBubble";
 import { ConversationActions } from "./components/ConversationActions/ConversationActions";
+import { CreationPanel } from "./components/CreationPanel/CreationPanel";
 import { EditTopicDialog } from "./components/EditTopicDialog/EditTopicDialog";
 import { MessageComposer } from "./components/MessageComposer/MessageComposer";
 import { MessageList } from "./components/MessageList/MessageList";
 import { ConversationDialog } from "./components/ConversationDialog/ConversationDialog";
 import { NewAgentDialog, type NewAgent } from "./components/NewAgentDialog/NewAgentDialog";
 import { NewTopicDialog } from "./components/NewTopicDialog/NewTopicDialog";
+import { PanelResizer } from "./components/PanelResizer/PanelResizer";
 import { SettingsDialog } from "./components/SettingsDialog/SettingsDialog";
 import { TableStage } from "./components/TableStage/TableStage";
 import { TopicList } from "./components/TopicList/TopicList";
+import { usePanelWidth } from "./hooks/usePanelWidth";
 import { mergeMessages, useRoundTableData } from "./hooks/useRoundTableData";
 import "./RoundTable.scss";
 
@@ -69,9 +72,14 @@ export function RoundTable() {
   const [mobilePanel, setMobilePanel] = useState<"topics" | "agents">();
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(() => window.matchMedia("(max-width: 1180px)").matches);
+  const [openCreation, setOpenCreation] = useState<{ messageId: string; attachmentId: string }>();
   const [citedIds, setCitedIds] = useState<string[]>([]);
   const [mentionRequest, setMentionRequest] = useState<string>();
   const isPhone = useMediaQuery("(max-width: 720px)");
+  const isWide = useMediaQuery("(min-width: 1181px)");
+  const panel = usePanelWidth("table", leftPanelCollapsed);
+  const creationPanel = usePanelWidth("creation", leftPanelCollapsed);
+  const resizable = isWide && !rightPanelCollapsed;
   const [settingsOpen, setSettingsOpen] = useState(false);
   const [newTopicOpen, setNewTopicOpen] = useState(false);
   const [newAgentOpen, setNewAgentOpen] = useState(false);
@@ -378,6 +386,21 @@ export function RoundTable() {
     closeMobilePanel();
   }, [closeMobilePanel, setActiveId]);
 
+  const creationOpenerRef = useRef<HTMLElement | null>(null);
+  const showCreation = useCallback((messageId: string, attachmentId: string) => {
+    const opener = document.activeElement;
+    if (opener instanceof HTMLElement && !opener.closest(".creation-panel")) creationOpenerRef.current = opener;
+    setOpenCreation({ messageId, attachmentId });
+  }, []);
+  const closeCreation = () => {
+    setOpenCreation(undefined);
+    creationOpenerRef.current?.focus({ preventScroll: true });
+  };
+  // Leaves with its message: another topic, or a history that was cleared.
+  const creationMessage = openCreation && messages.find((message) => message.id === openCreation.messageId);
+  const sidePanel = creationMessage ? creationPanel : panel;
+  const sideResizable = isWide && (Boolean(creationMessage) || !rightPanelCollapsed);
+
   const clearJumpTarget = useCallback(() => setJumpToMessageId(undefined), []);
 
   const clearMentionRequest = useCallback(() => setMentionRequest(undefined), []);
@@ -386,12 +409,15 @@ export function RoundTable() {
     "round-table",
     mobilePanel ? `round-table--${mobilePanel}-open` : "",
     leftPanelCollapsed ? "round-table--left-collapsed" : "",
-    rightPanelCollapsed ? "round-table--right-collapsed" : "",
+    rightPanelCollapsed && !(creationMessage && isWide) ? "round-table--right-collapsed" : "",
+    creationMessage ? "round-table--creation-open" : "",
+    sidePanel.resizing ? "round-table--resizing" : "",
   ].filter(Boolean).join(" ");
 
   const table = <TableStage
     key={activeId}
     layout={isPhone ? "arc" : railed ? "rail" : "round"}
+    size={resizable ? panel.table : undefined}
     topicId={activeId}
     agents={activeTopicAgents}
     allAgents={agents}
@@ -411,7 +437,9 @@ export function RoundTable() {
   />;
   const decisions = <AuthorizationBubble key={activeId} requests={authorizations} tasks={tasks} onResolve={resolveAuthorization} onResolveApproval={resolveApproval} />;
 
-  return <section className={roundTableClassName}>
+  const panelStyle = sideResizable ? { "--panel-width": `${sidePanel.width}px` } as CSSProperties : undefined;
+
+  return <section className={roundTableClassName} style={panelStyle}>
     <TopicList
       topics={topics}
       agents={agents}
@@ -455,6 +483,7 @@ export function RoundTable() {
             onLoadOlder={loadOlderMessages}
             onReply={replyToMessage}
             onOpenTopic={openTopic}
+            onOpenCreation={showCreation}
           />}
       <div className="round-table__composer-area">
         {unreachable && messages.length > 0 && <p className="round-table__offline" role="status"><Icon name="cloud_off" />{t("roundTable.error.unreachable")}</p>}
@@ -476,6 +505,16 @@ export function RoundTable() {
       </div>
     </section>
     {!rightPanelCollapsed && <button className="round-table__tablet-backdrop" onClick={() => setRightPanelCollapsed(true)} aria-label={t("roundTable.backdrop.closeParticipants")} />}
+    {sideResizable && <PanelResizer width={sidePanel.width} max={sidePanel.max} rest={sidePanel.rest} onResize={sidePanel.setWidth} onActiveChange={sidePanel.setResizing} />}
+    {creationMessage && !isWide && !isPhone && <button className="round-table__tablet-backdrop" onClick={closeCreation} aria-label={t("creationPanel.close")} />}
+    {creationMessage && <CreationPanel
+      key={creationMessage.id}
+      message={creationMessage}
+      attachmentId={openCreation!.attachmentId}
+      onSelect={(attachmentId) => showCreation(creationMessage.id, attachmentId)}
+      onReply={(message) => { if (!isWide) setOpenCreation(undefined); replyToMessage(message); }}
+      onClose={closeCreation}
+    />}
     <AgentPanel
       agents={agents}
       topics={topics}
@@ -495,6 +534,7 @@ export function RoundTable() {
       table={isPhone ? undefined : table}
       decisions={isPhone ? undefined : decisions}
       collapsed={railed}
+      beside={resizable && panel.beside}
       onToggle={() => setRightPanelCollapsed((collapsed) => !collapsed)}
       onMobileClose={closeMobilePanel}
     />

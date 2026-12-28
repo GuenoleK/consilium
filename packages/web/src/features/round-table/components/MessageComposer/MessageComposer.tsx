@@ -319,7 +319,7 @@ export const MessageComposer = memo(function MessageComposer({ topicId, agents, 
       <div className="message-composer__tools">
         <button type="button" disabled={isSending} onClick={() => inputRef.current?.click()} aria-label={t("messageComposer.attach")}><Icon name="add" /></button>
         <span className={fileTooLarge ? "message-composer__limit message-composer__limit--error" : "message-composer__limit"} role={fileTooLarge ? "alert" : undefined}>{isSending ? t(files.length ? "messageComposer.status.sendingMedia" : "messageComposer.status.sending") : t(fileTooLarge ? "messageComposer.fileTooLarge" : "messageComposer.limit", { size: MAX_ATTACHMENT_MB })}</span>
-        <button type="button" className={`message-composer__send${isSending ? " message-composer__send--sending" : ""}`} disabled={(!body.trim() && !files.length) || disabled || isSending} onClick={() => void submit()} aria-label={sendLabel} title={sendLabel} aria-busy={isSending}>{isSending ? <Icon name="arrow_upward" /> : t("messageComposer.send.idle")}</button>
+        <button type="button" className={`message-composer__send${isSending ? " message-composer__send--sending" : ""}`} disabled={(!body.trim() && !files.length) || disabled || isSending} onClick={() => void submit()} aria-label={sendLabel} title={sendLabel} aria-busy={isSending}><Icon name="arrow_upward" />{!isSending && <span className="message-composer__send-label">{t("messageComposer.send.idle")}</span>}</button>
       </div>
     </div>
     <small>{t("messageComposer.hint")}</small>

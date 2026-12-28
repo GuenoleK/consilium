@@ -1,6 +1,11 @@
 .message-list {
-  display: block; width: 100%; max-width: 100%; min-width: 0; min-height: 0; padding: 12px clamp(20px, 5vw, 70px) 28px; overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
-  scrollbar-color: var(--cs-color-border) transparent; scrollbar-width: thin;
+  display: block; min-width: 0; min-height: 0; --side: clamp(24px, 5cqw, 70px); margin-right: 12px; padding: 12px calc(var(--side) - 22px) 28px var(--side); overflow-x: hidden; overflow-y: auto; overscroll-behavior: contain; scrollbar-gutter: stable;
+  /* Kept away from the edge that resizes the panel, and shown only over the thread. */
+  &::-webkit-scrollbar { width: 10px; }
+  &::-webkit-scrollbar-thumb { border: 3px solid transparent; border-radius: 99px; background: transparent content-box; }
+  &:hover::-webkit-scrollbar-thumb { background-color: #b9c8c0; }
+  &::-webkit-scrollbar-thumb:hover { background-color: #7f978b; }
+  @supports not selector(::-webkit-scrollbar) { scrollbar-color: var(--cs-color-border) transparent; scrollbar-width: thin; }
   &__history { display: flex; justify-content: center; margin: 8px 0 18px; button { padding: 8px 12px; border: 1px solid var(--cs-color-border); border-radius: 9px; background: var(--cs-color-surface); color: var(--cs-color-text-muted); font: inherit; font-size: 13px; cursor: pointer; &:hover:not(:disabled) { border-color: var(--cs-color-accent); color: var(--cs-color-accent-strong); } &:disabled { cursor: wait; opacity: .65; } } }
   &__day { display: flex; align-items: center; gap: 12px; max-width: 780px; margin: 10px auto 22px; color: var(--cs-color-text-muted); font-size: 12px; &::before, &::after { content: ""; height: 1px; flex: 1; background: var(--cs-color-border); } }
   &__message { display: grid; grid-template-columns: 38px minmax(0, 1fr); gap: 14px; width: min(100%, 780px); min-width: 0; margin: 0 auto 10px; border-radius: 18px; scroll-margin-top: 12px; outline: 0; }
@@ -44,12 +49,28 @@
   100% { box-shadow: 0 0 0 0 transparent; }
 }
 
+/* A narrow conversation gives its whole width to the text: the token joins the name. */
+@media (min-width: 721px) {
+  @container conversation (max-width: 560px) {
+    .message-list__message { position: relative; display: block; }
+    .message-list__avatar { position: absolute; z-index: 1; top: 0; left: 0; width: 26px; height: 26px; }
+    .message-list__content { width: fit-content; }
+    .message-list__content header { min-height: 28px; padding-left: 35px; }
+    .message-list__message--human .message-list__avatar { top: 10px; left: 16px; }
+  }
+  @container conversation (max-width: 440px) {
+    .message-list { --side: 16px; margin-right: 6px; padding-right: 0; }
+    .message-list__content em { width: 10px; height: 10px; padding: 0; overflow: hidden; font-size: 0; }
+  }
+}
+
 @media (max-width: 720px) {
   .message-list {
+    margin-right: 0;
     padding: 18px 16px 12px;
     scrollbar-gutter: auto;
     &__day { margin: 2px auto 14px; }
-    &__message { grid-template-columns: 32px minmax(0, 1fr); gap: 10px; margin-bottom: 12px; }
+    &__message { grid-template-columns: 32px minmax(0, 1fr); gap: 10px; margin-bottom: 12px; &--human { margin-bottom: 42px; } }
     &__avatar { width: 32px; height: 32px; }
     &__actions { opacity: 1; }
     &__file { width: 112px; height: 112px; }
