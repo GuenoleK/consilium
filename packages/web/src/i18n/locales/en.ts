@@ -131,6 +131,11 @@ export const en = {
     },
   },
 
+  panelResizer: {
+    label: "Width of the right panel",
+    hint: "Drag to change the width, double-click to restore it",
+  },
+
   tableStage: {
     label: "The round table",
     seat: "{name}: {status}",
@@ -338,14 +343,21 @@ export const en = {
     },
   },
 
+  creationPanel: {
+    label: "{name}, open beside the conversation",
+    close: "Close and return to the table",
+    fullscreen: "Full screen",
+    reply: "Reply",
+  },
+
+  pageCard: {
+    open: "Try the page {name}",
+    try: "Try it",
+  },
+
   mediaGallery: {
     label: "Attached media",
     open: "Open {name}",
-    preview: "Preview of {name}",
-    info: "Information about {name}",
-    close: "Close preview",
-    previous: "Previous media",
-    next: "Next media",
   },
 
   newTopicDialog: {

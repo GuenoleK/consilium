@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import type { Agent, AuthorizationRequest, ConsiliumTask, Message } from "@consilium/core";
 import { agentIdentity } from "../src/features/round-table/components/AgentToken/agentIdentity";
-import { exchangeSteps, seatLabel, tableGeometry } from "../src/features/round-table/components/TableStage/tableGeometry";
+import { exchangeSteps, seatLabel, tableGeometry, textScale } from "../src/features/round-table/components/TableStage/tableGeometry";
 import { agentMood, centerTask, citedAgents, messageExchanges } from "../src/features/round-table/components/TableStage/tableMoods";
 
 const agent = (input: Partial<Agent>) => ({ id: "codex", name: "Codex", status: "listening", ...input }) as Agent;
@@ -54,15 +54,19 @@ test("every layout seats everyone, and an exchange starts and ends on its seats"
 
 test("names stay off the table and inside the stage, however many are seated", () => {
   for (let count = 2; count <= 14; count++) {
-    const geometry = tableGeometry("round", count, 384);
-    for (const place of geometry.seats) {
-      const { left, width, above, lines } = seatLabel(geometry, place, count > 8 ? 72 : 110);
-      const [x1, x2] = [place.x + left, place.x + left + width];
-      const y1 = place.y + (above ? -28 - (lines + 1) * 18 : 28);
-      const nearest = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end)) - value;
-      const distance = Math.hypot(nearest(geometry.center.x, x1, x2), nearest(geometry.center.y, y1, y1 + (lines + 1) * 18));
-      assert.ok(x1 >= 0 && x2 <= 384 && width >= 50, `${count} seats, width ${width}`);
-      assert.ok(distance >= geometry.felt + 9, `${count} seats, ${distance} from the centre`);
+    for (const scale of [1, 1.4, 2.4]) {
+      const stage = Math.round(384 * scale);
+      const line = 18 * textScale(scale);
+      const geometry = tableGeometry("round", count, stage, scale);
+      for (const place of geometry.seats) {
+        const { left, width, above, lines } = seatLabel(geometry, place, (count > 8 ? 72 : 110) * scale);
+        const [x1, x2] = [place.x + left, place.x + left + width];
+        const y1 = place.y + (above ? -28 * scale - (lines + 1) * line : 28 * scale);
+        const nearest = (value: number, start: number, end: number) => Math.max(start, Math.min(value, end)) - value;
+        const distance = Math.hypot(nearest(geometry.center.x, x1, x2), nearest(geometry.center.y, y1, y1 + (lines + 1) * line));
+        assert.ok(x1 >= 0 && x2 <= stage && width >= 50, `${count} seats, width ${width}`);
+        assert.ok(distance >= geometry.felt + 9, `${count} seats, ${distance} from the centre`);
+      }
     }
   }
 });

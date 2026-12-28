@@ -28,7 +28,7 @@ export function ExchangeTrail({ exchange, geometry, from, to, onLand, onFinish }
       onFinish(exchange);
       return;
     }
-    const start = { x: route.from.x + (route.geometry.layout === "rail" ? 22 : 30), y: route.from.y - 18 };
+    const start = { x: route.from.x + (route.geometry.layout === "rail" ? 22 : 30 * route.geometry.scale), y: route.from.y - 18 * route.geometry.scale };
     const animations = circles.map((circle, index) => circle.animate(
       exchangeSteps(route.geometry, start, route.to!, (index - 1) * 7.5).map((step) => ({
         transform: `translate(${step.x.toFixed(1)}px, ${step.y.toFixed(1)}px)`,

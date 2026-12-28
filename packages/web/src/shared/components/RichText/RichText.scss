@@ -13,7 +13,7 @@
   a { color: var(--cs-color-accent-strong); text-decoration-thickness: 1px; text-underline-offset: 2px; &:hover { color: var(--cs-color-accent); } }
   blockquote { margin: 12px 0; padding: 8px 13px; border-left: 3px solid var(--cs-color-accent); border-radius: 0 8px 8px 0; background: var(--cs-color-accent-soft); color: var(--cs-color-text-muted); p { margin: 0; } }
   code { padding: 2px 5px; border: 1px solid var(--cs-color-border); border-radius: 5px; background: var(--cs-color-surface-soft); font-family: var(--cs-font-mono, ui-monospace, monospace); font-size: .9em; }
-  pre { max-width: 100%; margin: 12px 0; overflow: auto; border-radius: 10px; background: var(--cs-color-surface-soft); color: var(--cs-color-text); code { display: block; padding: 13px 15px; border: 0; background: transparent; color: inherit; line-height: 1.55; white-space: pre; } }
+  pre { max-width: 100%; margin: 12px 0; overflow: auto; scrollbar-color: var(--cs-color-border) transparent; scrollbar-width: thin; border-radius: 10px; background: var(--cs-color-surface-soft); color: var(--cs-color-text); code { display: block; padding: 13px 15px; border: 0; background: transparent; color: inherit; line-height: 1.55; white-space: pre; } }
   hr { height: 1px; margin: 18px 0; border: 0; background: var(--cs-color-border); }
   table { display: block; max-width: 100%; margin: 12px 0; overflow-x: auto; border-spacing: 0; border-collapse: collapse; font-size: 13px; }
   th, td { padding: 7px 9px; border: 1px solid var(--cs-color-border); text-align: left; }

@@ -129,6 +129,11 @@ export const fr: Translations = {
     },
   },
 
+  panelResizer: {
+    label: "Largeur du panneau de droite",
+    hint: "Glissez pour changer la largeur, double-cliquez pour la rétablir",
+  },
+
   tableStage: {
     label: "La table ronde",
     seat: "{name} : {status}",
@@ -336,14 +341,21 @@ export const fr: Translations = {
     },
   },
 
+  creationPanel: {
+    label: "{name}, ouvert à côté de la conversation",
+    close: "Fermer et revenir à la table",
+    fullscreen: "Plein écran",
+    reply: "Répondre",
+  },
+
+  pageCard: {
+    open: "Essayer la page {name}",
+    try: "Essayer",
+  },
+
   mediaGallery: {
     label: "Médias joints",
     open: "Ouvrir {name}",
-    preview: "Aperçu de {name}",
-    info: "Informations sur {name}",
-    close: "Fermer l’aperçu",
-    previous: "Média précédent",
-    next: "Média suivant",
   },
 
   newTopicDialog: {

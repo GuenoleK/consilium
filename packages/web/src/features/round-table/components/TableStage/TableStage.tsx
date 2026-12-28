@@ -2,13 +2,14 @@ import { useEffect, useLayoutEffect, useMemo, useRef, useState, type CSSProperti
 import type { Agent, AuthorizationRequest, ConsiliumTask, Message } from "@consilium/core";
 import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
+import type { TableSize } from "../../panelLayout";
 import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
 import { effortName } from "../NewAgentDialog/efforts";
 import { EffortMenu } from "./EffortMenu";
 import { ExchangeTrail } from "./ExchangeTrail";
 import { InviteMenu } from "./InviteMenu";
-import { seatLabel, tableGeometry, type SeatPlace, type StageLayout } from "./tableGeometry";
+import { seatLabel, tableGeometry, textScale, type SeatPlace, type StageLayout } from "./tableGeometry";
 import { agentMood, centerTask } from "./tableMoods";
 import { useRecentlyDone } from "./useRecentlyDone";
 import { useSeatedAgents, type SeatedAgent } from "./useSeatedAgents";
@@ -24,6 +25,8 @@ const stageWidths = { round: 384, rail: 96 };
 
 interface TableStageProps {
   layout: StageLayout;
+  /** Size of the round table, when its panel can be resized. */
+  size?: TableSize;
   topicId?: string;
   /** Agents taking part in the topic. */
   agents: Agent[];
@@ -44,7 +47,7 @@ interface TableStageProps {
 }
 
 /** The round table: who is seated, what each one is doing, and what they pass to each other. */
-export function TableStage({ layout, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onNewAgent, onCallConversation, onRemove, onDisconnect, onDelete }: TableStageProps) {
+export function TableStage({ layout, size, topicId, agents, allAgents, messages, tasks, authorizations, citedIds, ready, unreachable, onMention, onInvite, onNewAgent, onCallConversation, onRemove, onDisconnect, onDelete }: TableStageProps) {
   const { t } = useTranslation();
   const stageRef = useRef<HTMLDivElement>(null);
   const [arcWidth, setArcWidth] = useState(360);
@@ -82,10 +85,10 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
 
   // The invitation chair is a seat like any other, except on the narrow layouts where room is scarce.
   const seatIds = [HUMAN_ID, ...seated.map(({ agent }) => agent.id), CHAIR_ID];
-  const geometry = tableGeometry(layout, seatIds.length, layout === "arc" ? arcWidth : stageWidths[layout]);
-  const { width, height, center, felt } = geometry;
+  const geometry = tableGeometry(layout, seatIds.length, layout === "arc" ? arcWidth : layout === "round" && size ? size.width : stageWidths[layout], size?.scale);
+  const { width, height, center, felt, scale } = geometry;
   const places = new Map(seatIds.map((id, index) => [id.toLowerCase(), geometry.seats[index]]));
-  const compact = layout !== "rail" && seatIds.length > COMPACT_SEATS;
+  const compact = layout !== "rail" && seatIds.length > COMPACT_SEATS * scale;
   const rim = felt + 9;
   const railTop = 8;
   const table = layout === "rail"
@@ -113,7 +116,7 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
 
   const labelStyle = (place: SeatPlace) => {
     if (layout !== "round") return undefined;
-    const { left, width: labelWidth, lines } = seatLabel(geometry, place, compact ? 72 : 110);
+    const { left, width: labelWidth, lines } = seatLabel(geometry, place, (compact ? 72 : 110) * scale);
     return { left, width: labelWidth, "--label-lines": lines } as CSSProperties;
   };
 
@@ -143,15 +146,15 @@ export function TableStage({ layout, topicId, agents, allAgents, messages, tasks
   // The narrow panel scrolls: its menu is placed on the window so that it is not cut.
   const menuStyle: CSSProperties | undefined = menuPlace && (stageBounds
     ? { position: "fixed", right: window.innerWidth - stageBounds.left - 4, top: Math.max(8, Math.min(window.innerHeight - 300, stageBounds.top + menuPlace.y - 24)) }
-    : { left: Math.min(width - MENU_WIDTH - 8, Math.max(8, menuPlace.x - MENU_WIDTH / 2)), top: menuPlace.y + 32 });
+    : { left: Math.min(width - MENU_WIDTH - 8, Math.max(8, menuPlace.x - MENU_WIDTH / 2)), top: menuPlace.y + 32 * scale });
 
-  return <div ref={stageRef} className={`table-stage table-stage--${layout}${compact ? " table-stage--compact" : ""}${unreachable ? " table-stage--unreachable" : ""}${openMenu ? " table-stage--menu-open" : ""}`} style={{ width: layout === "arc" ? undefined : width, height }} role="group" aria-label={t("tableStage.label")}>
+  return <div ref={stageRef} className={`table-stage table-stage--${layout}${compact ? " table-stage--compact" : ""}${unreachable ? " table-stage--unreachable" : ""}${openMenu ? " table-stage--menu-open" : ""}`} style={{ width: layout === "arc" ? undefined : width, height, "--scale": scale, "--text-scale": textScale(scale) } as CSSProperties} role="group" aria-label={t("tableStage.label")}>
     <svg className="table-stage__table" width="100%" height={layout === "arc" ? height + SHEET_CORNER : height} aria-hidden="true">
       <rect className="table-stage__rim" style={{ ...table, rx: rim }} />
       <rect className="table-stage__felt" style={{ x: table.x + 9, y: table.y + 9, width: table.width - 18, height: table.height - 18, rx: felt }} />
       {layout === "round" && task && <circle className={`table-stage__gauge${failed ? " table-stage__gauge--failed" : ""}`} cx={center.x} cy={center.y} r={felt + 4.5} pathLength="100" strokeDasharray={`${Math.max(.01, task.progress)} 200`} transform={`rotate(-90 ${center.x} ${center.y})`} opacity={task.progress > 0 ? 1 : 0} />}
     </svg>
-    {layout !== "rail" && <div className="table-stage__center" style={layout === "round" ? { left: center.x - 74, top: center.y - 74 } : undefined}>
+    {layout !== "rail" && <div className="table-stage__center" style={layout === "round" ? { left: center.x - 74 * scale, top: center.y - 74 * scale } : undefined}>
       {unreachable
         ? <strong>{t("tableStage.center.unreachable")}</strong>
         : task

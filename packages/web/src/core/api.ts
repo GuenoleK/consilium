@@ -89,6 +89,8 @@ export const api = {
   },
   deleteAttachment: (attachmentId: string) => request<void>(`/attachments/${attachmentId}`, { method: "DELETE" }),
   attachmentUrl: (attachmentId: string, download = false) => `${baseUrl}/attachments/${attachmentId}${download ? "?download=1" : ""}`,
+  /** A page sent by an agent, served in its own closed box. */
+  pageUrl: (attachmentId: string) => `${baseUrl}/attachments/${attachmentId}/page`,
   authorizations: (topicId: string) => request<AuthorizationRequest[]>(`/topics/${topicId}/authorizations`),
   resolveAuthorization: (authorizationId: string, decision: "approved" | "rejected", decisionNote?: string) =>
     request<AuthorizationRequest>(`/authorizations/${authorizationId}/resolve`, {
