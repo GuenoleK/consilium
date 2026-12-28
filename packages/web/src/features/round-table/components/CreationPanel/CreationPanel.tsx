@@ -12,13 +12,16 @@ import "./CreationPanel.scss";
 interface CreationPanelProps {
   message: Message;
   attachmentId: string;
+  /** On its way out: `onLeft` is called once it is gone. */
+  leaving: boolean;
+  onLeft: () => void;
   onSelect: (attachmentId: string) => void;
   onReply: (message: Message) => void;
   onClose: () => void;
 }
 
 /** What an agent made, open beside the conversation: a page to try, or images to look at. */
-export function CreationPanel({ message, attachmentId, onSelect, onReply, onClose }: CreationPanelProps) {
+export function CreationPanel({ message, attachmentId, leaving, onLeft, onSelect, onReply, onClose }: CreationPanelProps) {
   const { t } = useTranslation();
   const displayName = useAuthorName();
   const panelRef = useRef<HTMLElement>(null);
@@ -38,10 +41,12 @@ export function CreationPanel({ message, attachmentId, onSelect, onReply, onClos
 
   return <section
     ref={panelRef}
-    className="creation-panel"
+    className={`creation-panel${leaving ? " creation-panel--leaving" : ""}`}
     aria-label={t("creationPanel.label", { name: title })}
     tabIndex={-1}
+    onAnimationEnd={(event) => { if (leaving && event.target === event.currentTarget) onLeft(); }}
     onKeyDown={(event) => {
+      if (leaving) return;
       if (event.key === "Escape" && !document.fullscreenElement) onClose();
       if (creations.length < 2 || (event.target as Element).closest("video")) return;
       if (event.key === "ArrowLeft") step(-1);

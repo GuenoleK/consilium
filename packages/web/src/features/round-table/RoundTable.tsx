@@ -72,7 +72,7 @@ export function RoundTable() {
   const [mobilePanel, setMobilePanel] = useState<"topics" | "agents">();
   const [leftPanelCollapsed, setLeftPanelCollapsed] = useState(false);
   const [rightPanelCollapsed, setRightPanelCollapsed] = useState(() => window.matchMedia("(max-width: 1180px)").matches);
-  const [openCreation, setOpenCreation] = useState<{ messageId: string; attachmentId: string }>();
+  const [openCreation, setOpenCreation] = useState<{ messageId: string; attachmentId: string; leaving?: boolean }>();
   const [citedIds, setCitedIds] = useState<string[]>([]);
   const [mentionRequest, setMentionRequest] = useState<string>();
   const isPhone = useMediaQuery("(max-width: 720px)");
@@ -392,12 +392,15 @@ export function RoundTable() {
     if (opener instanceof HTMLElement && !opener.closest(".creation-panel")) creationOpenerRef.current = opener;
     setOpenCreation({ messageId, attachmentId });
   }, []);
+  // Over the conversation, it leaves before it is removed. Beside it, the conversation takes the room back.
+  const leaveCreation = () => setOpenCreation((current) => current && !isWide ? { ...current, leaving: true } : undefined);
   const closeCreation = () => {
-    setOpenCreation(undefined);
+    leaveCreation();
     creationOpenerRef.current?.focus({ preventScroll: true });
   };
   // Leaves with its message: another topic, or a history that was cleared.
   const creationMessage = openCreation && messages.find((message) => message.id === openCreation.messageId);
+  const creationShown = Boolean(creationMessage) && !openCreation?.leaving;
   const sidePanel = creationMessage ? creationPanel : panel;
   const sideResizable = isWide && (Boolean(creationMessage) || !rightPanelCollapsed);
 
@@ -410,7 +413,7 @@ export function RoundTable() {
     mobilePanel ? `round-table--${mobilePanel}-open` : "",
     leftPanelCollapsed ? "round-table--left-collapsed" : "",
     rightPanelCollapsed && !(creationMessage && isWide) ? "round-table--right-collapsed" : "",
-    creationMessage ? "round-table--creation-open" : "",
+    creationShown ? "round-table--creation-open" : "",
     sidePanel.resizing ? "round-table--resizing" : "",
   ].filter(Boolean).join(" ");
 
@@ -504,15 +507,16 @@ export function RoundTable() {
         />
       </div>
     </section>
-    {!rightPanelCollapsed && <button className="round-table__tablet-backdrop" onClick={() => setRightPanelCollapsed(true)} aria-label={t("roundTable.backdrop.closeParticipants")} />}
+    <button className={`round-table__tablet-backdrop${creationShown || !rightPanelCollapsed ? " round-table__tablet-backdrop--shown" : ""}`} type="button" onClick={creationShown ? closeCreation : () => setRightPanelCollapsed(true)} aria-label={t(creationShown ? "creationPanel.close" : "roundTable.backdrop.closeParticipants")} />
     {sideResizable && <PanelResizer width={sidePanel.width} max={sidePanel.max} rest={sidePanel.rest} onResize={sidePanel.setWidth} onActiveChange={sidePanel.setResizing} />}
-    {creationMessage && !isWide && !isPhone && <button className="round-table__tablet-backdrop" onClick={closeCreation} aria-label={t("creationPanel.close")} />}
     {creationMessage && <CreationPanel
       key={creationMessage.id}
       message={creationMessage}
       attachmentId={openCreation!.attachmentId}
+      leaving={!creationShown}
+      onLeft={() => setOpenCreation(undefined)}
       onSelect={(attachmentId) => showCreation(creationMessage.id, attachmentId)}
-      onReply={(message) => { if (!isWide) setOpenCreation(undefined); replyToMessage(message); }}
+      onReply={(message) => { if (!isWide) leaveCreation(); replyToMessage(message); }}
       onClose={closeCreation}
     />}
     <AgentPanel
