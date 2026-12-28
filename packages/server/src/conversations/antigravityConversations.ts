@@ -1,7 +1,7 @@
 import { closeSync, existsSync, openSync, readSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir } from "node:os";
-import { basename, isAbsolute, join, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 import type { AgentModel, Conversation } from "@consilium/core";
@@ -53,11 +53,12 @@ const isHeld = (space: string, id: string) => {
   }
 };
 
-interface AntigravityOptions { space?: string; settingsDirectory?: string; command?: string; commandArguments?: string[] }
+interface AntigravityOptions { space?: string; applicationSpace?: string; settingsDirectory?: string; command?: string; commandArguments?: string[] }
 
 export const createAntigravityConversations = ({
-  // Only those of the command line: Antigravity does not let another program resume the ones of its application.
+  // Only those of the command line can be called: Antigravity does not let another program resume the ones of its application.
   space = join(homedir(), ".gemini", "antigravity-cli"),
+  applicationSpace = join(dirname(space), "antigravity"),
   settingsDirectory = join(process.env.CONSILIUM_DATA_DIR || join(homedir(), ".consilium"), "antigravity"),
   // Elsewhere, its locks cannot be read: nothing would tell that a conversation is open.
   command = process.platform === "win32" ? findCommand("agy", [join(process.env.LOCALAPPDATA || "", "agy", "bin")]) : undefined,
@@ -65,20 +66,22 @@ export const createAntigravityConversations = ({
 }: AntigravityOptions = {}): ConversationTool => {
   const exists = (id: string) => existsSync(join(space, "conversations", `${id}.db`));
 
-  const readStored = async () => {
+  const readStored = async (space: string, inviteOnly: boolean) => {
     const rows = await readRows(join(space, "conversation_summaries.db"), "SELECT * FROM conversation_summaries ORDER BY last_modified_time DESC");
     const conversations = await Promise.all(rows.map(async (row): Promise<Conversation | undefined> => {
       const id = textOf(row.conversation_id);
       // Its index also mentions the conversations of the application, and those of its helpers.
       if (textOf(row.app_data_dir) !== basename(space) || Number(row.nesting_depth) > 0 || !conversationId.test(id)) return undefined;
+      // Opened, but nothing was ever said in it.
+      if (Number(row.step_count) === 0) return undefined;
       const cwd = folderOf(textOf(row.workspace_uris)) ?? join(space, "scratch");
-      if (!exists(id) || !existsSync(cwd)) return undefined;
+      if (!inviteOnly && (!exists(id) || !existsSync(cwd))) return undefined;
       const annotations = await readFile(join(space, "annotations", `${id}.pbtxt`), "utf8").catch(() => "");
       if (/\barchived:\s*true\b/.test(annotations)) return undefined;
       const updatedAt = new Date(textOf(row.last_modified_time).replace(" ", "T"));
       if (Number.isNaN(updatedAt.getTime())) return undefined;
       return {
-        tool: "antigravity", id, cwd, updatedAt: updatedAt.toISOString(), open: isHeld(space, id),
+        tool: "antigravity", id, cwd, updatedAt: updatedAt.toISOString(), open: !inviteOnly && isHeld(space, id), ...(inviteOnly ? { inviteOnly } : {}),
         title: firstLine(textOf(row.title)) || firstLine(textOf(row.preview)) || basename(cwd),
       };
     }));
@@ -193,8 +196,12 @@ export const createAntigravityConversations = ({
       return knownModels.models;
     },
     async list() {
-      if (!command) return [];
-      return (await readStored()).slice(0, conversationListLimit);
+      const [callable, invitable] = await Promise.all([
+        command ? readStored(space, false) : [],
+        // The other ones remain useful if this index cannot be read.
+        readStored(applicationSpace, true).catch((error: unknown) => { console.error(error); return []; }),
+      ]);
+      return [callable, invitable].flatMap((conversations) => conversations.slice(0, conversationListLimit)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
     async isOpen(id) {
       return exists(id) && isHeld(space, id);

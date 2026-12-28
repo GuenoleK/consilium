@@ -100,6 +100,8 @@ export const conversationSchema = z.object({
   updatedAt: z.string(),
   /** Another program is using it. */
   open: z.boolean(),
+  /** Its tool lets no other program resume it: it can only join by itself, when the user asks it there. */
+  inviteOnly: z.boolean().optional(),
 });
 
 export const agentSchema = z.object({

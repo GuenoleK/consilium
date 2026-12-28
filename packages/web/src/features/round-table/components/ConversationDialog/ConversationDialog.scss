@@ -3,7 +3,7 @@
   &[open] { display: flex; animation: conversation-dialog-open .22s var(--cs-ease-out); }
   &::backdrop { background: rgba(20, 33, 29, .42); }
 
-  &__panel { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 22px; }
+  &__panel { display: flex; flex: 1; flex-direction: column; gap: 16px; min-width: 0; min-height: 0; padding: 22px; overflow-y: auto; }
   &__header {
     display: grid; grid-template-columns: minmax(0, 1fr) 44px; align-items: center;
     h2 { margin: 0; font: 700 20px var(--cs-font-heading); }
@@ -43,11 +43,16 @@
     &--antigravity { --tool-color: #3f66b4; }
   }
   &__name { display: grid; gap: 7px; span { font-size: 14px; font-weight: 700; } small { color: var(--cs-color-text-muted); font-size: 13px; line-height: 1.45; } }
+  &__invite {
+    display: grid; gap: 9px;
+    p { margin: 0; color: var(--cs-color-text-muted); font-size: 14px; line-height: 1.45; }
+    q { padding: 11px 13px; border-radius: 12px; background: var(--cs-color-surface-soft); font-weight: 600; line-height: 1.45; quotes: none; overflow-wrap: anywhere; user-select: all; }
+  }
   &__error { display: flex; align-items: center; gap: 7px; margin: 0; color: #a44738; .icon { font-size: 18px; } }
   &__actions {
     display: flex; justify-content: flex-end; gap: 9px;
     button { min-height: 44px; padding: 0 16px; border: 1px solid var(--cs-color-border); border-radius: 11px; background: transparent; color: var(--cs-color-text-muted); font-weight: 700; &:hover { background: var(--cs-color-surface-soft); } }
-    .conversation-dialog__submit { border-color: transparent; background: var(--cs-color-accent); color: #fff; &:hover:not(:disabled) { background: var(--cs-color-accent-strong); } &:disabled { opacity: .5; } }
+    .conversation-dialog__submit { display: inline-flex; align-items: center; gap: 7px; .icon { font-size: 18px; } border-color: transparent; background: var(--cs-color-accent); color: #fff; &:hover:not(:disabled) { background: var(--cs-color-accent-strong); } &:disabled { opacity: .5; } }
   }
 }
 

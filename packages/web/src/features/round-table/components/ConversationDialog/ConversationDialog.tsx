@@ -10,6 +10,7 @@ import "./ConversationDialog.scss";
 
 interface ConversationDialogProps {
   agents: Agent[];
+  topicTitle: string;
   onClose: () => void;
   onCall: (conversation: Conversation, agentId: string, name: string) => Promise<void>;
 }
@@ -17,7 +18,7 @@ interface ConversationDialogProps {
 const searchable = (text: string) => text.normalize("NFKD").replace(/[\u0300-\u036f]/g, "").toLowerCase();
 
 /** Pick a saved conversation and give it a name at the table. */
-export function ConversationDialog({ agents, onClose, onCall }: ConversationDialogProps) {
+export function ConversationDialog({ agents, topicTitle, onClose, onCall }: ConversationDialogProps) {
   const { t } = useTranslation();
   const dialogRef = useRef<HTMLDialogElement>(null);
   const searchRef = useRef<HTMLInputElement>(null);
@@ -27,7 +28,8 @@ export function ConversationDialog({ agents, onClose, onCall }: ConversationDial
   const [selected, setSelected] = useState<Conversation>();
   const [name, setName] = useState("");
   const [calling, setCalling] = useState(false);
-  const [problem, setProblem] = useState<"load" | "call">();
+  const [copied, setCopied] = useState(false);
+  const [problem, setProblem] = useState<"load" | "call" | "copy">();
 
   useEffect(() => {
     dialogRef.current?.showModal();
@@ -47,14 +49,28 @@ export function ConversationDialog({ agents, onClose, onCall }: ConversationDial
   const visible = matching?.filter(({ tool }) => !toolFilter || tool === toolFilter);
   const tools = (Object.keys(conversationToolNames) as ConversationToolId[]).filter((tool) => conversations?.some((conversation) => conversation.tool === tool));
   const id = mentionId(name, agents, selected?.tool);
+  const invitation = t("conversationDialog.invite.phrase", { topic: topicTitle });
 
   const select = (conversation: Conversation) => {
     setSelected(conversation);
     setName(suggestName(conversation.title));
+    setCopied(false);
+    setProblem(undefined);
+  };
+
+  const copyInvitation = async () => {
+    setProblem(undefined);
+    try {
+      await navigator.clipboard.writeText(invitation);
+      setCopied(true);
+    } catch {
+      setProblem("copy");
+    }
   };
 
   const submit = async (event: FormEvent) => {
     event.preventDefault();
+    if (selected?.inviteOnly) return copyInvitation();
     if (!selected || !name.trim() || calling) return;
     setCalling(true);
     setProblem(undefined);
@@ -87,13 +103,17 @@ export function ConversationDialog({ agents, onClose, onCall }: ConversationDial
           <small>{matching?.filter((conversation) => !tool || conversation.tool === tool).length}</small>
         </button>)}
       </div>}
-      {toolFilter === "antigravity" && <p className="conversation-dialog__note">{t("conversationDialog.antigravityOnly")}</p>}
+      {toolFilter === "antigravity" && !selected?.inviteOnly && <p className="conversation-dialog__note">{t("conversationDialog.antigravityOnly")}</p>}
       <div className="conversation-dialog__list" role="radiogroup" aria-label={t("conversationDialog.title")} aria-busy={!conversations && !problem}>
         {visible?.map((conversation) => <ConversationItem key={conversation.id} conversation={conversation} selected={conversation.id === selected?.id} onSelect={() => select(conversation)} />)}
         {!conversations && !problem && <p>{t("conversationDialog.loading")}</p>}
         {visible?.length === 0 && <p>{t(words.length || toolFilter ? "conversationDialog.noMatch" : "conversationDialog.empty")}</p>}
       </div>
-      {selected && <label className="conversation-dialog__name">
+      {selected?.inviteOnly && <div className="conversation-dialog__invite">
+        <p>{t("conversationDialog.invite.explanation", { tool: conversationToolNames[selected.tool] })}</p>
+        <q>{invitation}</q>
+      </div>}
+      {selected && !selected.inviteOnly && <label className="conversation-dialog__name">
         <span>{t("conversationDialog.name")}</span>
         <input value={name} onChange={(event) => setName(event.target.value)} maxLength={80} disabled={calling} required />
         <small>{t(selected.open ? "conversationDialog.openHint" : "conversationDialog.mention", { mention: `@${id}`, tool: conversationToolNames[selected.tool] })}</small>
@@ -101,7 +121,10 @@ export function ConversationDialog({ agents, onClose, onCall }: ConversationDial
       {problem && <p className="conversation-dialog__error" role="alert"><Icon name="error" />{t(`conversationDialog.error.${problem}`)}</p>}
       <footer className="conversation-dialog__actions">
         <button type="button" onClick={() => dialogRef.current?.close()}>{t("common.cancel")}</button>
-        <button type="submit" className="conversation-dialog__submit" disabled={!selected || !name.trim() || calling}>{t("conversationDialog.submit")}</button>
+        <button type="submit" className="conversation-dialog__submit" disabled={!selected || (!selected.inviteOnly && !name.trim()) || calling}>
+          {selected?.inviteOnly && <Icon name={copied ? "check" : "content_copy"} />}
+          <span aria-live="polite">{t(!selected?.inviteOnly ? "conversationDialog.submit" : copied ? "conversationDialog.invite.copied" : "conversationDialog.invite.copy")}</span>
+        </button>
       </footer>
     </form>
   </dialog>;

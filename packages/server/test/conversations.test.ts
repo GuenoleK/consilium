@@ -71,6 +71,12 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
   return { store, file, call, topic, seat, create, setEffort, say, messages, until, agent, prompts, conversation };
 };
 
+test("a conversation that can only be invited is never called", async (context) => {
+  const { seat, conversation } = await setUp(context);
+  conversation.inviteOnly = true;
+  assert.equal((await seat()).status, 404);
+});
+
 test("a seated conversation answers the user, then rests", async (context) => {
   const { seat, say, messages, until, agent, prompts, topic } = await setUp(context);
   assert.deepEqual((await seat()).body.participantIds, ["plugin"]);
@@ -380,18 +386,18 @@ test("Codex conversations are listed without its helpers, and asked for reading 
   await assert.rejects(ask, { message: "Please sign in" });
 });
 
-test("Antigravity conversations are listed from its command line only, with the open ones", async (context) => {
+test("Antigravity conversations are listed with the open ones, and those of its application can only be invited", async (context) => {
   const directory = await temporaryDirectory(context);
   const project = join(directory, "my project");
   await mkdir(project);
-  const add = async (space: string, row: { title?: string; time: string; workspace?: string; depth?: number; origin?: string }, files: { archived?: boolean; loaded?: boolean } = {}) => {
+  const add = async (space: string, row: { title?: string; time: string; workspace?: string; depth?: number; origin?: string; steps?: number }, files: { archived?: boolean; loaded?: boolean } = {}) => {
     const root = join(directory, space);
     for (const folder of ["conversations", "annotations", "scratch"]) await mkdir(join(root, folder), { recursive: true });
     const database = new DatabaseSync(join(root, "conversation_summaries.db"));
-    database.exec("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, last_modified_time TEXT, workspace_uris TEXT, nesting_depth INTEGER, app_data_dir TEXT)");
+    database.exec("CREATE TABLE IF NOT EXISTS conversation_summaries (conversation_id TEXT, title TEXT, preview TEXT, last_modified_time TEXT, workspace_uris TEXT, nesting_depth INTEGER, app_data_dir TEXT, step_count INTEGER)");
     const id = randomUUID();
-    database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, 'First request', ?, ?, ?, ?)")
-      .run(id, row.title ?? "", row.time, row.workspace ?? JSON.stringify([pathToFileURL(project).href]), row.depth ?? 0, row.origin ?? space);
+    database.prepare("INSERT INTO conversation_summaries VALUES (?, ?, 'First request', ?, ?, ?, ?, ?)")
+      .run(id, row.title ?? "", row.time, row.workspace ?? JSON.stringify([pathToFileURL(project).href]), row.depth ?? 0, row.origin ?? space, row.steps ?? 3);
     database.close();
     await writeFile(join(root, "conversations", `${id}.db`), "");
     if (files.loaded) await writeFile(join(root, "conversations", `${id}.db-wal`), "");
@@ -402,13 +408,16 @@ test("Antigravity conversations are listed from its command line only, with the 
   const free = await add("antigravity-cli", { time: "2026-12-26 10:00:00+00:00", workspace: "[]" });
   await add("antigravity-cli", { title: "Archived", time: "2026-12-25 10:00:00+00:00" }, { archived: true });
   await add("antigravity-cli", { title: "Helper", time: "2026-12-25 10:00:00+00:00", depth: 1 });
+  await add("antigravity-cli", { title: "Empty", time: "2026-12-25 10:00:00+00:00", steps: 0 });
+  await add("antigravity", { title: "Archived too", time: "2026-12-27 19:00:00+00:00" }, { archived: true });
   const application = await add("antigravity", { title: "Application", time: "2026-12-27 18:00:00+00:00" });
   await add("antigravity-cli", { title: "Mention", time: "2026-12-25 10:00:00+00:00", origin: "antigravity" });
 
   const antigravity = createAntigravityConversations({ space: join(directory, "antigravity-cli"), settingsDirectory: join(directory, "rules"), command: "agy" });
-  assert.deepEqual((await antigravity.list()).map(({ id, title, cwd, open: isOpen }) => ({ id, title, cwd, open: isOpen })), [
-    { id: open, title: "On screen", cwd: project, open: true },
-    { id: free, title: "First request", cwd: join(directory, "antigravity-cli", "scratch"), open: false },
+  assert.deepEqual((await antigravity.list()).map(({ id, title, cwd, open: isOpen, inviteOnly }) => ({ id, title, cwd, open: isOpen, inviteOnly })), [
+    { id: application, title: "Application", cwd: project, open: false, inviteOnly: true },
+    { id: open, title: "On screen", cwd: project, open: true, inviteOnly: undefined },
+    { id: free, title: "First request", cwd: join(directory, "antigravity-cli", "scratch"), open: false, inviteOnly: undefined },
   ]);
   assert.equal(await antigravity.isOpen(open), true);
   assert.equal(await antigravity.isOpen(free), false);

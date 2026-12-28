@@ -544,7 +544,7 @@ export function RoundTable() {
     />
     {mobilePanel && <button className="round-table__mobile-backdrop" onClick={closeMobilePanel} aria-label={t("roundTable.backdrop.closePanel")} />}
     {newAgentOpen && <NewAgentDialog agents={agents} onClose={() => setNewAgentOpen(false)} onCreate={createAgent} />}
-    {conversationDialogOpen && <ConversationDialog agents={agents} onClose={() => setConversationDialogOpen(false)} onCall={callConversation} />}
+    {conversationDialogOpen && <ConversationDialog agents={agents} topicTitle={activeTopic?.title ?? ""} onClose={() => setConversationDialogOpen(false)} onCall={callConversation} />}
     <NewTopicDialog open={newTopicOpen} onClose={() => setNewTopicOpen(false)} onCreate={createTopic} />
     <EditTopicDialog
       open={Boolean(editedTopic)}

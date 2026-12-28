@@ -206,7 +206,7 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
       topicId: z.string().min(1), tool: conversationSchema.shape.tool, conversationId: conversationSchema.shape.id,
       agentId: agentIdSchema, name: z.string().trim().min(1).max(80),
     }).parse(await context.req.json());
-    const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId);
+    const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId && !conversation.inviteOnly);
     if (!found) return context.json({ error: "Conversation not found" }, 404);
     const { tool, id, title, cwd } = found;
     return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
