@@ -8649,6 +8649,9 @@ var isSafeInlineMediaType = (mediaType) => {
   const normalized = mediaType.split(";")[0]?.trim().toLowerCase() || "";
   return safeInlineMediaTypes.has(normalized) || normalized.startsWith("audio/") || normalized.startsWith("video/");
 };
+var isPage = (mediaType, name) => /^text\/html\b/i.test(mediaType) || /\.html?$/i.test(name);
+var PAGE_POLICY = "sandbox allow-scripts allow-forms; default-src 'none'; script-src 'unsafe-inline' blob:; style-src 'unsafe-inline'; img-src data: blob:; font-src data:; media-src data: blob:; form-action 'none'; base-uri 'none'";
+var PAGE_SCROLLBAR = Buffer.from("\n<style>:where(html) { scrollbar-width: thin; scrollbar-color: rgb(128 128 128 / .55) transparent; }</style>\n");
 var staticMimeTypes = {
   ".html": "text/html; charset=utf-8",
   ".js": "text/javascript; charset=utf-8",
@@ -8911,6 +8914,18 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
         "content-disposition": `${disposition}; filename*=UTF-8''${encodeURIComponent(found.attachment.name)}`,
         "x-content-type-options": "nosniff",
         "content-security-policy": "sandbox; default-src 'none'; img-src 'self'; media-src 'self'"
+      }
+    });
+  });
+  app.get("/api/attachments/:id/page", async (context) => {
+    const found = await store.getAttachment(context.req.param("id"));
+    if (!found || !isPage(found.attachment.mediaType, found.attachment.name)) return context.json({ error: "Page not found" }, 404);
+    return new Response(Buffer.concat([found.data, PAGE_SCROLLBAR]), {
+      headers: {
+        "content-type": "text/html; charset=utf-8",
+        "x-content-type-options": "nosniff",
+        "referrer-policy": "no-referrer",
+        "content-security-policy": PAGE_POLICY
       }
     });
   });
