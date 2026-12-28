@@ -27,9 +27,12 @@
 @media (min-width: 721px) and (max-width: 1180px) {
   .round-table { --topics-width: 230px; --right: 96px; }
   .round-table.round-table--left-collapsed { --left: 0px; }
-  .round-table:not(.round-table--right-collapsed) .agent-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: min(400px, 78%); box-shadow: -18px 0 42px rgba(20, 33, 29, .16); }
+  /* Always laid over its column, so that it can grow out of it and back. */
+  .agent-panel { position: absolute; z-index: 9; top: 0; right: 0; bottom: 0; width: 400px; box-shadow: -18px 0 42px rgba(20, 33, 29, .16); transition: width .55s var(--cs-ease-out), box-shadow .55s var(--cs-ease-out); }
+  .round-table--right-collapsed .agent-panel { width: var(--right); box-shadow: -18px 0 42px rgba(20, 33, 29, 0); }
   .round-table__conversation { grid-column: 2; }
-  .round-table__tablet-backdrop { position: absolute; z-index: 8; inset: 0; display: block; border: 0; background: rgba(20, 33, 29, .12); cursor: default; }
+  .round-table__tablet-backdrop { position: absolute; z-index: 8; inset: 0; display: block; border: 0; background: rgba(20, 33, 29, .12); cursor: default; opacity: 0; visibility: hidden; transition: opacity .3s ease-out, visibility .3s; }
+  .round-table__tablet-backdrop--shown { opacity: 1; visibility: visible; }
 }
 @media (max-width: 720px) {
   .consilium-app { height: 100dvh; }
@@ -60,4 +63,4 @@
   .agent-panel__toggle { display: none !important; }
   .agent-panel__disconnect, .agent-panel__remove { opacity: 1; }
 }
-@media (prefers-reduced-motion: reduce) { .round-table, .topic-list, .agent-panel { transition: none; } }
+@media (prefers-reduced-motion: reduce) { .round-table, .topic-list, .agent-panel, .round-table__tablet-backdrop { transition: none; } }
