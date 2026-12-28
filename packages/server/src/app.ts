@@ -132,6 +132,7 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
       const unsubscribe = store.subscribe((event) => {
         enqueue(() => stream.writeSSE({ event: "update", data: JSON.stringify(event) }));
       });
+      const stopWatching = caller.watchOpen();
       const keepalive = setInterval(() => {
         enqueue(() => stream.writeSSE({ event: "ping", data: "" }));
       }, 25_000);
@@ -140,6 +141,7 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
         stream.onAbort(() => {
           closed = true;
           clearInterval(keepalive);
+          stopWatching();
           unsubscribe();
           resolveAbort();
         });
@@ -163,6 +165,12 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     const topic = await store.updateTopic(context.req.param("id"), input);
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
   });
+  for (const [action, archived] of [["archive", true], ["unarchive", false]] as const) {
+    app.post(`/api/topics/:id/${action}`, async (context) => {
+      const topic = await store.setTopicArchived(context.req.param("id"), archived);
+      return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
+    });
+  }
   app.post("/api/topics/:id/reset", async (context) => {
     const topic = await store.resetTopic(context.req.param("id"));
     return topic ? context.json(topic) : context.json({ error: "Topic not found" }, 404);
@@ -208,8 +216,8 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     }).parse(await context.req.json());
     const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId && !conversation.inviteOnly);
     if (!found) return context.json({ error: "Conversation not found" }, 404);
-    const { tool, id, title, cwd } = found;
-    return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
+    const { tool, id, title, cwd, open } = found;
+    return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd, ...(open ? { open } : {}) }), 201);
   });
 
   const listAgentTools = async () => (await Promise.all(Object.entries(conversationTools).map(async ([tool, { models }]): Promise<AgentTool[]> => {

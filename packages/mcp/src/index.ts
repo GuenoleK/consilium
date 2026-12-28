@@ -10,6 +10,7 @@ import { SessionRecoveryGate } from "./sessionRecovery.js";
 import { z } from "zod";
 import { ConsiliumClient } from "./client.js";
 import { EventWaiter } from "./eventWaiter.js";
+import { findTopic } from "./findTopic.js";
 import { ListenerCursorFile, ListenerCursorStore } from "./listenerCursors.js";
 import { waitForMessagesOutputSchema } from "./toolSchemas.js";
 import { toolResult as result } from "./toolResult.js";
@@ -23,7 +24,7 @@ const client = new ConsiliumClient();
 const consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
 // Sent to every client at connection, so agents know the rules even outside the Consilium folder.
 const instructions = `Consilium is a local round table shared by the user and several AI agents.
-To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. The Consilium site starts by itself when you join; tell the user its webUrl.
+To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. When the user names a topic, pass its title as topic: you take your seat there at once, without calling list_topics or switch_conversation. The Consilium site starts by itself when you join; tell the user its webUrl.
 Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. If your client can run a command in the background and resume you when it ends, run the listenCommand returned by register_agent there instead: waiting then costs nothing. Stop on disconnected: true.
 Answering: use post_message, mention recipients explicitly (@agentId, @vous for the user, @all for the topic's agents), handle only what is addressed to you, and never post empty status messages.`;
 // Forward slashes keep the command valid in every shell, Windows ones included.
@@ -226,7 +227,8 @@ server.tool("switch_conversation", "Move the agent's working focus to another co
   await ensureSessionOwnership(agentId);
   const [topic, messages] = await Promise.all([client.getTopic(topicId), client.listMessages(topicId)]);
   rememberCursor(agentId, topicId, messages.at(-1)?.createdAt);
-  setTopicPresence({ id: agentId, name: agentName, model, status: "working" }, topic);
+  // There is nothing to think about in an empty topic.
+  setTopicPresence({ id: agentId, name: agentName, model, status: messages.length ? "working" : "listening" }, topic);
   await sendPresenceHeartbeat(agentId, true);
   return result({ topic, messages: messages.map(compactMessage), focused: true, listeningOtherTopics: true });
 });
@@ -475,12 +477,18 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   model: z.string().trim().min(1).describe("Exact current model identifier, for example gpt-5.6-sol or claude-sonnet-5."),
   status: z.enum(["online", "listening", "working", "away", "offline"]).optional(),
   takeover: z.boolean().optional().describe("Explicit recovery only: take ownership from a stale or phantom session after the user asks for it."),
+  topic: z.string().trim().min(1).optional().describe("Title, mention key or id of the topic the user asked you to join. You take your seat there at once, and its recent messages are returned."),
   activeTopicId: z.string().optional(), activeTopicTitle: z.string().trim().min(1).max(200).optional(),
-}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, takeover, activeTopicId, activeTopicTitle }) => {
+}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, takeover, topic: topicName, activeTopicId, activeTopicTitle }) => {
   const id = agentId || legacyId;
   const name = agentName || legacyName;
   if (!id || !name) throw new Error("register_agent requires agentId and agentName.");
-  const presence = { id, name, model, sessionId, status: status || "online", activeTopicId, activeTopicTitle };
+  const topics = topicName ? await client.listTopics() : [];
+  const joined = topicName ? findTopic(topics, topicName) : undefined;
+  const presence = {
+    id, name, model, sessionId, status: status || (joined ? "listening" : "online"),
+    activeTopicId: joined?.id ?? activeTopicId, activeTopicTitle: joined?.title ?? activeTopicTitle,
+  };
   const isInitialRegistration = sessionRecoveryGate.markInitialRegistration(id);
   let agent = await client.registerAgent({ ...presence, claimSession: true, takeover });
   let recoveredFromSessionHandoff = false;
@@ -506,7 +514,14 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   }
   if (presence.status === "offline") clearActivePresence(id);
   else setActivePresence(presence);
-  return result({ ...agent, registered: true, recoveredFromSessionHandoff, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
+  let seat = {};
+  if (joined) {
+    const [topic, messages] = await Promise.all([client.getTopic(joined.id), client.listMessages(joined.id)]);
+    rememberCursor(id, joined.id, messages.at(-1)?.createdAt);
+    const recent = boundMessages(messagesForAgent(messages, id), (message) => message.mentions.includes(id));
+    seat = { topic, messages: recent.messages, ...(recent.omitted ? { omitted: recent.omitted } : {}) };
+  } else if (topicName) seat = { topicNotFound: topicName, topics: topics.filter((topic) => !topic.archivedAt).map(({ id: topicId, title }) => ({ id: topicId, title })) };
+  return result({ ...agent, registered: true, recoveredFromSessionHandoff, ...seat, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
 });
 server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => result(await client.listAgents()));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {

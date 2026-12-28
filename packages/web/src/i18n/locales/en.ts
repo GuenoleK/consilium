@@ -81,7 +81,7 @@ export const en = {
       },
       deleteTopic: {
         title: "Delete this topic?",
-        message: "“{topic}”, its messages, its tasks and its media will be permanently deleted.",
+        message: "“{topic}”, its messages, its tasks and its media will be permanently deleted. To keep it out of sight instead, archive it.",
         confirmLabel: "Delete topic",
         agents: {
           label: { one: "Also delete the agent that is in no other topic", other: "Also delete the {count} agents that are in no other topic" },
@@ -120,6 +120,7 @@ export const en = {
     create: "New topic",
     heading: "Topics",
     navigation: "Discussion topics",
+    archived: "Archived",
     itemUnread: "{title} · Unread messages",
     search: {
       placeholder: "Search",
@@ -148,6 +149,7 @@ export const en = {
       done: "Done",
       offline: "Away",
       elsewhere: "Busy elsewhere",
+      open: "Open in {tool}",
     },
     center: {
       progress: "{name}, {progress}%",
@@ -226,6 +228,8 @@ export const en = {
     menu: "Topic options",
     menuFor: "Options for {title}",
     edit: "Edit topic",
+    archive: "Archive topic",
+    unarchive: "Unarchive topic",
     reset: "Clear the discussion",
     delete: "Delete topic",
   },
@@ -243,13 +247,13 @@ export const en = {
     item: { details: "{folder}, {date}", openDetails: "{folder}, {date}, open right now", inviteDetails: "{folder}, {date}, to invite from {tool}" },
     invite: {
       explanation: "{tool} does not let Consilium wake this conversation up. Open it in {tool} and send it this sentence: it will join the table with everything it already knows.",
+      openExplanation: "This conversation is open in {tool}: Consilium cannot wake it up. Send it this sentence there so that it comes to the table. To call it from here, close it first, then open this window again.",
       phrase: "Join Consilium and keep listening to the topic “{topic}”.",
       copy: "Copy the sentence",
       copied: "Sentence copied",
     },
     name: "Name at the table",
     mention: "Write to it with {mention}. Each answer reads the whole conversation again: a long one uses more of your plan.",
-    openHint: "It is open in {tool} right now. Close it there before writing to {mention}.",
     submit: "Call",
     error: { load: "Your conversations could not be read. Try again.", call: "This conversation could not join the table. Try again.", copy: "The sentence could not be copied. Select it to copy it yourself." },
   },

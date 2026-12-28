@@ -44,6 +44,8 @@ export const topicSchema = z.object({
   updatedAt: z.string(),
   messageCount: z.number().int().nonnegative(),
   participantIds: z.array(z.string()),
+  /** Put aside by the user: kept whole, but out of the list. */
+  archivedAt: z.string().datetime().optional(),
 });
 
 export const messageReferenceSchema = z.object({
@@ -119,6 +121,8 @@ export const agentSchema = z.object({
     effort: z.string().optional(),
     /** Its tool creates it with the first message, and only then gives its real identifier. */
     fresh: z.boolean().optional(),
+    /** It is open in its own tool: Consilium cannot wake it up for now. */
+    open: z.boolean().optional(),
   }).optional(),
   lastSeenAt: z.string(),
 });

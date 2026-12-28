@@ -4,6 +4,7 @@ import { useTranslation } from "../../../../i18n";
 import { Icon } from "../../../../shared/components/Icon/Icon";
 import { useSpinCycle } from "../../../../shared/hooks/useSpinCycle";
 import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
+import { conversationToolNames } from "../ConversationDialog/conversationTools";
 import { TaskQueue } from "../TaskQueue/TaskQueue";
 import { isOpenTask, isWaitingForUser } from "../TaskQueue/taskState";
 import { ParticipantPicker } from "./ParticipantPicker/ParticipantPicker";
@@ -11,6 +12,9 @@ import "./AgentPanel.scss";
 
 const entryMoods: Partial<Record<Agent["status"], TokenMood>> = { working: "thinking", away: "offline", offline: "offline" };
 const connectedStatuses = new Set<Agent["status"]>(["online", "listening", "working"]);
+/** A saved conversation that is open in its own tool cannot answer here. */
+const isOpenElsewhere = ({ status, conversation }: Agent) => Boolean(conversation?.open) && status !== "offline" && status !== "working";
+const isConnected = (agent: Agent) => connectedStatuses.has(agent.status) && !isOpenElsewhere(agent);
 
 type PanelTab = "tasks" | "agents";
 const panelTabs: PanelTab[] = ["tasks", "agents"];
@@ -65,10 +69,10 @@ function AgentEntry({ agent, contextTopicId, onDisconnect, onDelete, onRemoveFro
   onRemoveFromRoom?: () => void;
 }) {
   const { t } = useTranslation();
-  const statusLabel = t(`agentStatus.${agent.status}`);
+  const statusLabel = agent.conversation && isOpenElsewhere(agent) ? t("tableStage.status.open", { tool: conversationToolNames[agent.conversation.tool] }) : t(`agentStatus.${agent.status}`);
   const isWorkingElsewhere = agent.status === "working" && agent.activeTopicId && agent.activeTopicId !== contextTopicId;
   return <div className={`agent-panel__agent agent-panel__agent--${agent.status}`}>
-    <span className="agent-panel__avatar"><AgentToken id={agent.id} name={agent.name} mood={entryMoods[agent.status]} /></span>
+    <span className="agent-panel__avatar"><AgentToken id={agent.id} name={agent.name} mood={isOpenElsewhere(agent) ? "offline" : entryMoods[agent.status]} /></span>
     <div>
       <strong>{agent.name}</strong>
       <small className="agent-panel__agent-meta">
@@ -132,8 +136,8 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
   // The topic on screen comes first, unless the user has chosen an order by hand.
   const rooms = roomPreference.mode === "custom" ? sortedRooms : sortedRooms.sort((left, right) => Number(right.topic.id === activeTopicId) - Number(left.topic.id === activeTopicId));
   const activeRoom = rooms.find((room) => room.topic.id === activeTopicId);
-  const connectedActiveRoomAgents = activeRoom?.agents.filter((agent) => connectedStatuses.has(agent.status)) || [];
-  const connectedAgents = agents.filter((agent) => connectedStatuses.has(agent.status));
+  const connectedActiveRoomAgents = activeRoom?.agents.filter(isConnected) || [];
+  const connectedAgents = agents.filter(isConnected);
   const tabCounts: Record<PanelTab, number> = { tasks: tasks.filter(isOpenTask).length, agents: agents.length };
   const waitingForUser = tasks.some(isWaitingForUser);
   const participantCount = connectedActiveRoomAgents.length + 1;
@@ -337,7 +341,7 @@ export function AgentPanel({ agents, topics, activeTopicId, tasks, onDisconnect,
               <Icon name="expand_more" />
               <span className="agent-panel__room-title" title={topic.title}>{topic.title}</span>
               {roomAgents.length > 0 && <span className="agent-panel__room-faces" role="img" aria-label={t("agentPanel.rooms.agentCount", { count: roomAgents.length })}>
-                {roomAgents.slice(0, 3).map((agent) => <AgentToken key={agent.id} id={agent.id} name={agent.name} mood={entryMoods[agent.status]} />)}
+                {roomAgents.slice(0, 3).map((agent) => <AgentToken key={agent.id} id={agent.id} name={agent.name} mood={isOpenElsewhere(agent) ? "offline" : entryMoods[agent.status]} />)}
                 {roomAgents.length > 3 && <b>+{roomAgents.length - 3}</b>}
               </span>}
               <span onClick={(event) => event.stopPropagation()}><ParticipantPicker agents={agents} participantIds={topic.participantIds} onAdd={(agentId) => onAddParticipant(topic.id, agentId)} /></span>

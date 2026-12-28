@@ -68,7 +68,7 @@ const setUp = async (context: TestContext, tool: Partial<ConversationTool> = {})
     assert.fail("Condition not reached");
   };
   const agent = async () => (await store.listAgents()).find(({ id }) => id === "plugin") as Agent;
-  return { store, file, call, topic, seat, create, setEffort, say, messages, until, agent, prompts, conversation };
+  return { app, store, file, call, topic, seat, create, setEffort, say, messages, until, agent, prompts, conversation };
 };
 
 test("a conversation that can only be invited is never called", async (context) => {
@@ -468,4 +468,17 @@ test("Antigravity is given its rules before anything else, and is stopped withou
   context.after(() => { delete process.env.TEST_NO_RULES; });
   await assert.rejects(ask("read"), /could not be limited to reading/);
   await assert.rejects(start("read"), /could not be limited to reading/);
+});
+
+test("the table tells when a seated conversation is open in its own tool", async (context) => {
+  let open = false;
+  const { app, store, seat, agent, until } = await setUp(context, { isOpen: async () => open });
+  await seat();
+  assert.equal((await agent()).conversation?.open, undefined);
+  open = true;
+  const events = await app.request("http://consilium.test/api/events");
+  await until(async () => (await agent()).conversation?.open === true);
+  await events.body?.cancel();
+  await store.setConversationOpen("plugin", false);
+  assert.equal((await agent()).conversation?.open, undefined);
 });

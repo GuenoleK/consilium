@@ -22,6 +22,9 @@ test("a pending decision comes before work, and work in another topic is not sho
   assert.equal(agentMood(working, "b", [], []), "idle");
   assert.equal(agentMood(agent({}), "a", [task({})], []), "working");
   assert.equal(agentMood(agent({ status: "offline" }), "a", [task({})], [request]), "offline");
+  const conversation = { tool: "claude", id: "c", title: "C", cwd: "/", open: true } as const;
+  assert.equal(agentMood(agent({ conversation }), "a", [], []), "offline");
+  assert.equal(agentMood(agent({ conversation, status: "working", activeTopicId: "a" }), "a", [], []), "thinking");
 });
 
 test("the centre shows the running task, then a failure, and forgets a success", () => {

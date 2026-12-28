@@ -316,6 +316,17 @@ export class ConsiliumStore {
     return topic;
   }
 
+  /** Everything in it is kept, and its date does not change: it goes back to its place when it is restored. */
+  async setTopicArchived(id: string, archived: boolean) {
+    await this.ensureLoaded();
+    const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
+    if (!topic || Boolean(topic.archivedAt) === archived) return topic;
+    topic.archivedAt = archived ? now() : undefined;
+    await this.persist();
+    this.emit("topics", id);
+    return topic;
+  }
+
   async resetTopic(id: string) {
     await this.ensureLoaded();
     const topic = this.snapshot.topics.find((candidate) => candidate.id === id);
@@ -449,6 +460,8 @@ export class ConsiliumStore {
     else this.messagesByTopic.set(message.topicId, [message]);
     topic.updatedAt = message.createdAt;
     topic.messageCount += 1;
+    // The user is back in this topic.
+    if (input.authorKind === "human") topic.archivedAt = undefined;
     if (input.authorKind !== "system") topic.participantIds = [...new Set([...topic.participantIds, input.authorId])];
     await this.persist();
     this.emit("messages", topic.id);
@@ -550,6 +563,8 @@ export class ConsiliumStore {
     );
     if (found && (sessionSuperseded || activeSessionCannotBeClaimed)) return found;
     const agent: Agent = { ...normalizedInput, lastSeenAt: now() };
+    // Only turning to a topic gives a seat: repeating it must not bring back an agent that the user removed.
+    const joinedTopicId = agent.status !== "offline" && agent.activeTopicId !== found?.activeTopicId ? agent.activeTopicId : undefined;
     if (found) {
       const wasStale = activeAgentStatuses.has(found.status) && !hasFreshPresence(found);
       const nextSessionId = agent.sessionId ? agent.sessionId : input.claimSession ? undefined : found.sessionId;
@@ -578,6 +593,7 @@ export class ConsiliumStore {
       if (durableChanged || wasStale) {
         this.emit("agents");
       }
+      await this.seatIn(joinedTopicId, agent.id);
       return found;
     }
 
@@ -586,7 +602,13 @@ export class ConsiliumStore {
     this.snapshot.agents.push(agent);
     await this.persist();
     this.emit("agents");
+    await this.seatIn(joinedTopicId, agent.id);
     return agent;
+  }
+
+  /** The topic may have been deleted in the meantime. */
+  private async seatIn(topicId: string | undefined, agentId: string) {
+    if (topicId && this.snapshot.topics.some((topic) => topic.id === topicId)) await this.addParticipant(topicId, agentId);
   }
 
   private forgetSession({ id, sessionId }: Agent) {
@@ -617,6 +639,15 @@ export class ConsiliumStore {
     await this.persist();
     this.emit("agents");
     return agent;
+  }
+
+  /** Whether its own tool holds this conversation, so that the table does not show it as available. */
+  async setConversationOpen(agentId: string, open: boolean) {
+    const agent = await this.getAgent(agentId);
+    if (!agent?.conversation || Boolean(agent.conversation.open) === open) return;
+    agent.conversation = { ...agent.conversation, open: open || undefined };
+    await this.persist();
+    this.emit("agents");
   }
 
   /** The tool of a new agent created its conversation: it is called by its real identifier from now on. */

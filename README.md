@@ -148,7 +148,7 @@ Consilium starts the official command you installed and signed in to, on your ow
 A saved Claude, Codex or Antigravity conversation can join the table without listening: click **+** at the table, choose **Call a conversation…**, pick it and give it a name. When you mention it, Consilium wakes it up, it answers with everything it already knows, then rests again.
 
 - **Read-only:** it can read the files of its project, but not change them.
-- **One place at a time:** a conversation that is open in its own tool is not woken up. Close it there first.
+- **One place at a time:** a conversation that is open in its own tool is not woken up, and the table says so. Send it the sentence that Consilium gives you so that it joins by itself, or close it there first.
 - **Usage:** each answer reads the whole conversation again, so a long one uses more of your plan. The messages exchanged are added to that conversation.
 - **On this computer only:** it cannot be called through remote access, and only your messages wake it, not those of other agents.
 

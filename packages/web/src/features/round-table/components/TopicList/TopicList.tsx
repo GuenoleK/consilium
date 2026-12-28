@@ -18,6 +18,7 @@ interface TopicListProps {
   onSelectSearchResult: (topicId: string, messageId: string) => void;
   onCreate: () => void;
   onEdit: (id: string) => void;
+  onArchive: (id: string, archived: boolean) => void;
   onReset: (id: string) => void;
   onDelete: (id: string) => void;
   onOpenSettings: () => void;
@@ -25,12 +26,13 @@ interface TopicListProps {
   onMobileClose?: () => void;
 }
 
-export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, onSelectSearchResult, onCreate, onEdit, onReset, onDelete, onOpenSettings, onCollapse, onMobileClose }: TopicListProps) {
+export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, onSelectSearchResult, onCreate, onEdit, onArchive, onReset, onDelete, onOpenSettings, onCollapse, onMobileClose }: TopicListProps) {
   const { t } = useTranslation();
   const displayName = useAuthorName();
   const [query, setQuery] = useState("");
   const [searchResults, setSearchResults] = useState<MessageSearchResult[]>([]);
   const [searching, setSearching] = useState(false);
+  const [archiveOpen, setArchiveOpen] = useState(false);
 
   const trimmedQuery = query.trim();
   const normalizedQuery = trimmedQuery.toLowerCase();
@@ -40,6 +42,10 @@ export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, 
       || topic.description.toLowerCase().includes(normalizedQuery)
       || topic.mentionKey.toLowerCase().includes(normalizedQuery))
     : topics;
+  const openTopics = filteredTopics.filter((topic) => !topic.archivedAt);
+  const archivedTopics = filteredTopics.filter((topic) => topic.archivedAt);
+  // A search also looks among the archived ones.
+  const archiveShown = archiveOpen || Boolean(normalizedQuery);
 
   useEffect(() => {
     if (trimmedQuery.length < 2) {
@@ -69,6 +75,18 @@ export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, 
     };
   }, [trimmedQuery]);
 
+  const renderTopic = (topic: Topic) => {
+    const unread = topic.id !== activeId && unreadTopicIds.has(topic.id);
+    const thinking = agents.filter((agent) => agent.status === "working" && agent.activeTopicId === topic.id);
+    return <div key={topic.id} className={`topic-list__item${topic.id === activeId ? " topic-list__item--active" : ""}`}><button type="button" className="topic-list__item-open" onClick={() => onSelect(topic.id)} aria-current={topic.id === activeId ? "page" : undefined} aria-label={unread ? t("topicList.itemUnread", { title: topic.title }) : topic.title}>
+      <span className="topic-list__item-title">{topic.title}</span>
+      {thinking.slice(0, 3).map((agent) => <span key={agent.id} className="topic-list__thinking" title={t("topicList.thinking", { name: agent.name })}><AgentToken id={agent.id} name={agent.name} mood="thinking" /></span>)}
+      {unread && <span className="topic-list__unread" aria-hidden="true">{t("topicList.unread")}</span>}
+    </button>
+      <ConversationActions topicTitle={topic.title} archived={Boolean(topic.archivedAt)} onEdit={() => onEdit(topic.id)} onArchive={(archived) => onArchive(topic.id, archived)} onReset={() => onReset(topic.id)} onDelete={() => onDelete(topic.id)} />
+    </div>;
+  };
+
   return <aside className="topic-list">
     <div className="topic-list__brand"><BrandMark /><button type="button" className="topic-list__collapse" onClick={onCollapse} aria-label={t("topicList.collapse")} title={t("topicList.collapse")}><Icon name="left_panel_close" /></button><button className="topic-list__mobile-close" onClick={onMobileClose} aria-label={t("topicList.mobileClose")}><Icon name="close" /></button></div>
     <div className="topic-list__search">
@@ -84,17 +102,11 @@ export function TopicList({ topics, agents, activeId, unreadTopicIds, onSelect, 
     </div>
     <button className="topic-list__create" onClick={onCreate}><Icon name="add" />{t("topicList.create")}</button>
     <nav className="topic-list__items" aria-label={t("topicList.navigation")}>
-      {filteredTopics.map((topic) => {
-        const unread = topic.id !== activeId && unreadTopicIds.has(topic.id);
-        const thinking = agents.filter((agent) => agent.status === "working" && agent.activeTopicId === topic.id);
-        return <div key={topic.id} className={`topic-list__item${topic.id === activeId ? " topic-list__item--active" : ""}`}><button type="button" className="topic-list__item-open" onClick={() => onSelect(topic.id)} aria-current={topic.id === activeId ? "page" : undefined} aria-label={unread ? t("topicList.itemUnread", { title: topic.title }) : topic.title}>
-          <span className="topic-list__item-title">{topic.title}</span>
-          {thinking.slice(0, 3).map((agent) => <span key={agent.id} className="topic-list__thinking" title={t("topicList.thinking", { name: agent.name })}><AgentToken id={agent.id} name={agent.name} mood="thinking" /></span>)}
-          {unread && <span className="topic-list__unread" aria-hidden="true">{t("topicList.unread")}</span>}
-        </button>
-          <ConversationActions topicTitle={topic.title} onEdit={() => onEdit(topic.id)} onReset={() => onReset(topic.id)} onDelete={() => onDelete(topic.id)} />
-        </div>;
-      })}
+      {openTopics.map(renderTopic)}
+      {archivedTopics.length > 0 && <div className="topic-list__archive">
+        <button type="button" className="topic-list__archive-toggle" aria-expanded={archiveShown} onClick={() => setArchiveOpen((current) => !current)}><Icon name="expand_more" />{t("topicList.archived")}<span className="topic-list__count">{archivedTopics.length}</span></button>
+        {archiveShown && archivedTopics.map(renderTopic)}
+      </div>}
       {trimmedQuery && !filteredTopics.length && trimmedQuery.length < 2 && <p className="topic-list__empty">{t("topicList.search.noResults")}</p>}
       {trimmedQuery.length >= 2 && <div className="topic-list__search-results">
         <div className="topic-list__heading topic-list__heading--sub"><span>{t("topicList.search.messagesHeading")}</span><span className="topic-list__count">{searchResults.length}</span></div>

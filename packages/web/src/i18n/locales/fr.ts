@@ -79,7 +79,7 @@ export const fr: Translations = {
       },
       deleteTopic: {
         title: "Supprimer ce sujet ?",
-        message: "« {topic} », ses messages, ses tâches et ses médias seront supprimés définitivement.",
+        message: "« {topic} », ses messages, ses tâches et ses médias seront supprimés définitivement. Pour le garder sans l’avoir sous les yeux, archivez-le plutôt.",
         confirmLabel: "Supprimer le sujet",
         agents: {
           label: { one: "Supprimer aussi l’agent qui n’est dans aucun autre sujet", other: "Supprimer aussi les {count} agents qui ne sont dans aucun autre sujet" },
@@ -118,6 +118,7 @@ export const fr: Translations = {
     create: "Nouveau sujet",
     heading: "Sujets",
     navigation: "Sujets de discussion",
+    archived: "Archivés",
     itemUnread: "{title} · Messages non lus",
     search: {
       placeholder: "Rechercher",
@@ -146,6 +147,7 @@ export const fr: Translations = {
       done: "Terminé",
       offline: "Absent",
       elsewhere: "Occupé ailleurs",
+      open: "Ouvert dans {tool}",
     },
     center: {
       progress: "{name}, {progress} %",
@@ -224,6 +226,8 @@ export const fr: Translations = {
     menu: "Options du sujet",
     menuFor: "Options du sujet {title}",
     edit: "Modifier le sujet",
+    archive: "Archiver le sujet",
+    unarchive: "Désarchiver le sujet",
     reset: "Vider la discussion",
     delete: "Supprimer le sujet",
   },
@@ -241,13 +245,13 @@ export const fr: Translations = {
     item: { details: "{folder}, {date}", openDetails: "{folder}, {date}, ouverte en ce moment", inviteDetails: "{folder}, {date}, à inviter depuis {tool}" },
     invite: {
       explanation: "{tool} ne laisse pas Consilium réveiller cette conversation. Ouvrez-la dans {tool} et envoyez-lui cette phrase : elle rejoindra la table avec tout ce qu’elle sait déjà.",
+      openExplanation: "Cette conversation est ouverte dans {tool} : Consilium ne peut pas la réveiller. Envoyez-lui là-bas cette phrase pour qu’elle vienne à la table. Pour l’appeler d’ici, fermez-la d’abord, puis rouvrez cette fenêtre.",
       phrase: "Rejoins Consilium et reste à l’écoute du sujet « {topic} ».",
       copy: "Copier la phrase",
       copied: "Phrase copiée",
     },
     name: "Nom à la table",
     mention: "Écrivez-lui avec {mention}. Chaque réponse relit toute la conversation : une longue conversation consomme davantage de votre forfait.",
-    openHint: "Elle est ouverte dans {tool} en ce moment. Fermez-la là-bas avant d’écrire à {mention}.",
     submit: "Appeler",
     error: { load: "Impossible de lire vos conversations. Réessayez.", call: "Cette conversation n’a pas pu rejoindre la table. Réessayez.", copy: "La phrase n’a pas pu être copiée. Sélectionnez-la pour la copier vous-même." },
   },

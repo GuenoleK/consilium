@@ -162,3 +162,47 @@ test("code spans and fenced blocks never produce mentions", async () => {
     await rm(directory, { recursive: true, force: true });
   }
 });
+
+test("turning to a topic gives a seat at once, and never brings back an agent that the user removed", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "consilium-seat-"));
+  try {
+    const store = new ConsiliumStore(join(directory, "consilium.json"));
+    const topic = await store.createTopic({ title: "Demo", description: "" });
+    const announce = (activeTopicId?: string) => store.registerAgent({ id: "antigravity", name: "Antigravity", sessionId: "s", status: "listening", activeTopicId });
+    const seated = async () => (await store.getTopic(topic.id))!.participantIds.includes("antigravity");
+    await announce();
+    assert.equal(await seated(), false);
+    await announce(topic.id);
+    assert.equal(await seated(), true);
+    await store.removeParticipant(topic.id, "antigravity");
+    await announce(topic.id);
+    assert.equal(await seated(), false);
+    await announce("deleted-topic");
+    assert.equal(await seated(), false);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});
+
+test("an archived topic keeps everything, and comes back when the user writes in it", async () => {
+  const directory = await mkdtemp(join(tmpdir(), "consilium-archive-"));
+  try {
+    const store = new ConsiliumStore(join(directory, "consilium.json"));
+    const { id, updatedAt } = await store.createTopic({ title: "Demo", description: "" });
+    const post = (authorKind: "human" | "agent") => store.addMessage({ topicId: id, authorId: authorKind === "human" ? "human" : "codex", authorName: "Someone", authorKind, body: "Hello", attachments: [] });
+    await store.setTopicArchived(id, true);
+    assert.ok((await store.getTopic(id))!.archivedAt);
+    assert.equal((await store.getTopic(id))!.updatedAt, updatedAt);
+    await post("agent");
+    assert.ok((await store.getTopic(id))!.archivedAt);
+    await post("human");
+    assert.equal((await store.getTopic(id))!.archivedAt, undefined);
+    assert.equal((await store.listMessages(id)).length, 2);
+    await store.setTopicArchived(id, true);
+    await store.setTopicArchived(id, false);
+    assert.equal((await store.getTopic(id))!.archivedAt, undefined);
+    assert.equal(await store.setTopicArchived("unknown", true), undefined);
+  } finally {
+    await rm(directory, { recursive: true, force: true });
+  }
+});

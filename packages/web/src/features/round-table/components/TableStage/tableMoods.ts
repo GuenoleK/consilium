@@ -20,6 +20,7 @@ export const agentMood = (agent: Agent, topicId: string | undefined, tasks: Cons
   if (authorizations.some((request) => request.status === "pending" && same(request.requestedBy, agent.id))
     || open.some((task) => task.status === "awaiting_approval" || task.status === "waiting_for_input")) return "waiting";
   if (agent.status === "working" && agent.activeTopicId === topicId) return "thinking";
+  if (agent.conversation?.open) return "offline";
   if (open.some((task) => task.status === "claimed" || task.status === "running")) return "working";
   return "idle";
 };
