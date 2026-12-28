@@ -21115,7 +21115,7 @@ import { basename as basename2, extname, join as join3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.2";
+var CONSILIUM_VERSION = "0.4.3";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
