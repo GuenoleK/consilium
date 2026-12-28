@@ -15,7 +15,7 @@ export function ConversationItem({ conversation, selected, onSelect }: { convers
   return <label className={`conversation-dialog__item${selected ? " conversation-dialog__item--selected" : ""}`}>
     <input type="radio" name="conversation" checked={selected} onChange={onSelect} />
     <strong>{conversation.title}</strong>
-    <small title={conversation.cwd}>{t(conversation.open ? "conversationDialog.item.openDetails" : "conversationDialog.item.details", { folder: folderName(conversation.cwd), date: formatDay(conversation.updatedAt, locale) })}</small>
+    <small title={conversation.cwd}>{t(`conversationDialog.item.${conversation.inviteOnly ? "inviteDetails" : conversation.open ? "openDetails" : "details"}`, { tool: conversationToolNames[conversation.tool], folder: folderName(conversation.cwd), date: formatDay(conversation.updatedAt, locale) })}</small>
     <span className={`conversation-dialog__tool conversation-dialog__tool--${conversation.tool}`}>{conversationToolNames[conversation.tool]}</span>
   </label>;
 }

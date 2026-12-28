@@ -51,7 +51,7 @@ export function NewAgentDialog({ agents, onClose, onCreate }: NewAgentDialogProp
     // Without them, the folder can still be typed.
     void api.conversations().catch(() => []).then((conversations) => {
       if (!current) return;
-      const found = knownFolders([...agents.flatMap(({ conversation }) => conversation ?? []), ...conversations]).slice(0, FOLDER_LIMIT);
+      const found = knownFolders([...agents.flatMap(({ conversation }) => conversation ?? []), ...conversations.filter(({ inviteOnly }) => !inviteOnly)]).slice(0, FOLDER_LIMIT);
       setFolders(found);
       setFolder(found[0]?.path ?? OTHER_FOLDER);
     });
