@@ -4048,7 +4048,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.3";
+var CONSILIUM_VERSION = "0.4.4";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -4125,7 +4125,9 @@ var conversationSchema = external_exports.object({
   cwd: external_exports.string(),
   updatedAt: external_exports.string(),
   /** Another program is using it. */
-  open: external_exports.boolean()
+  open: external_exports.boolean(),
+  /** Its tool lets no other program resume it: it can only join by itself, when the user asks it there. */
+  inviteOnly: external_exports.boolean().optional()
 });
 var agentSchema = external_exports.object({
   id: external_exports.string(),

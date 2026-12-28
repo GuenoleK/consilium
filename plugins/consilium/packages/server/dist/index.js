@@ -7,7 +7,7 @@ var __export = (target, all) => {
 
 // packages/server/src/index.ts
 import { existsSync as existsSync7 } from "node:fs";
-import { dirname as dirname2, join as join7 } from "node:path";
+import { dirname as dirname3, join as join7 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // node_modules/@hono/node-server/dist/index.mjs
@@ -7040,7 +7040,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.3";
+var CONSILIUM_VERSION = "0.4.4";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -7121,7 +7121,9 @@ var conversationSchema = external_exports.object({
   cwd: external_exports.string(),
   updatedAt: external_exports.string(),
   /** Another program is using it. */
-  open: external_exports.boolean()
+  open: external_exports.boolean(),
+  /** Its tool lets no other program resume it: it can only join by itself, when the user asks it there. */
+  inviteOnly: external_exports.boolean().optional()
 });
 var agentSchema = external_exports.object({
   id: external_exports.string(),
@@ -7201,7 +7203,7 @@ var taskSchema = external_exports.object({
 import { closeSync, existsSync as existsSync3, openSync, readSync } from "node:fs";
 import { mkdir, readFile, writeFile } from "node:fs/promises";
 import { homedir as homedir2 } from "node:os";
-import { basename, isAbsolute, join as join2, relative, resolve } from "node:path";
+import { basename, dirname, isAbsolute, join as join2, relative, resolve } from "node:path";
 import { createInterface } from "node:readline";
 import { fileURLToPath } from "node:url";
 
@@ -7314,22 +7316,24 @@ var isHeld = (space, id) => {
   }
 };
 var createAntigravityConversations = ({
-  // Only those of the command line: Antigravity does not let another program resume the ones of its application.
+  // Only those of the command line can be called: Antigravity does not let another program resume the ones of its application.
   space = join2(homedir2(), ".gemini", "antigravity-cli"),
+  applicationSpace = join2(dirname(space), "antigravity"),
   settingsDirectory = join2(process.env.CONSILIUM_DATA_DIR || join2(homedir2(), ".consilium"), "antigravity"),
   // Elsewhere, its locks cannot be read: nothing would tell that a conversation is open.
   command = process.platform === "win32" ? findCommand("agy", [join2(process.env.LOCALAPPDATA || "", "agy", "bin")]) : void 0,
   commandArguments = []
 } = {}) => {
   const exists = (id) => existsSync3(join2(space, "conversations", `${id}.db`));
-  const readStored = async () => {
-    const rows = await readRows(join2(space, "conversation_summaries.db"), "SELECT * FROM conversation_summaries ORDER BY last_modified_time DESC");
+  const readStored = async (space2, inviteOnly) => {
+    const rows = await readRows(join2(space2, "conversation_summaries.db"), "SELECT * FROM conversation_summaries ORDER BY last_modified_time DESC");
     const conversations = await Promise.all(rows.map(async (row) => {
       const id = textOf(row.conversation_id);
-      if (textOf(row.app_data_dir) !== basename(space) || Number(row.nesting_depth) > 0 || !conversationId.test(id)) return void 0;
-      const cwd = folderOf(textOf(row.workspace_uris)) ?? join2(space, "scratch");
-      if (!exists(id) || !existsSync3(cwd)) return void 0;
-      const annotations = await readFile(join2(space, "annotations", `${id}.pbtxt`), "utf8").catch(() => "");
+      if (textOf(row.app_data_dir) !== basename(space2) || Number(row.nesting_depth) > 0 || !conversationId.test(id)) return void 0;
+      if (Number(row.step_count) === 0) return void 0;
+      const cwd = folderOf(textOf(row.workspace_uris)) ?? join2(space2, "scratch");
+      if (!inviteOnly && (!exists(id) || !existsSync3(cwd))) return void 0;
+      const annotations = await readFile(join2(space2, "annotations", `${id}.pbtxt`), "utf8").catch(() => "");
       if (/\barchived:\s*true\b/.test(annotations)) return void 0;
       const updatedAt = new Date(textOf(row.last_modified_time).replace(" ", "T"));
       if (Number.isNaN(updatedAt.getTime())) return void 0;
@@ -7338,7 +7342,8 @@ var createAntigravityConversations = ({
         id,
         cwd,
         updatedAt: updatedAt.toISOString(),
-        open: isHeld(space, id),
+        open: !inviteOnly && isHeld(space2, id),
+        ...inviteOnly ? { inviteOnly } : {},
         title: firstLine(textOf(row.title)) || firstLine(textOf(row.preview)) || basename(cwd)
       };
     }));
@@ -7448,8 +7453,15 @@ var createAntigravityConversations = ({
       return knownModels.models;
     },
     async list() {
-      if (!command) return [];
-      return (await readStored()).slice(0, conversationListLimit);
+      const [callable, invitable] = await Promise.all([
+        command ? readStored(space, false) : [],
+        // The other ones remain useful if this index cannot be read.
+        readStored(applicationSpace, true).catch((error) => {
+          console.error(error);
+          return [];
+        })
+      ]);
+      return [callable, invitable].flatMap((conversations) => conversations.slice(0, conversationListLimit)).sort((a, b) => b.updatedAt.localeCompare(a.updatedAt));
     },
     async isOpen(id) {
       return exists(id) && isHeld(space, id);
@@ -7881,7 +7893,7 @@ var REMOTE_REQUEST_HEADER = "x-consilium-remote";
 // packages/server/src/store.ts
 import { randomUUID as randomUUID2 } from "node:crypto";
 import { mkdir as mkdir2, readFile as readFile3, rename, unlink, writeFile as writeFile2 } from "node:fs/promises";
-import { dirname, join as join5 } from "node:path";
+import { dirname as dirname2, join as join5 } from "node:path";
 import { homedir as homedir5 } from "node:os";
 var now = () => (/* @__PURE__ */ new Date()).toISOString();
 var activeAgentStatuses = /* @__PURE__ */ new Set(["online", "listening", "working"]);
@@ -7948,7 +7960,7 @@ var ConsiliumStore = class {
   mediaDirectory;
   constructor(filePath = join5(process.env.CONSILIUM_DATA_DIR || join5(homedir5(), ".consilium"), "consilium.json")) {
     this.filePath = filePath;
-    this.mediaDirectory = join5(dirname(filePath), "media");
+    this.mediaDirectory = join5(dirname2(filePath), "media");
     this.rebuildMessageIndex();
   }
   subscribe(listener) {
@@ -8034,7 +8046,7 @@ var ConsiliumStore = class {
     const snapshotText = JSON.stringify(this.snapshot, null, 2);
     const temporaryPath = `${this.filePath}.${process.pid}.${randomUUID2()}.tmp`;
     const writeSnapshot = async () => {
-      await mkdir2(dirname(this.filePath), { recursive: true });
+      await mkdir2(dirname2(this.filePath), { recursive: true });
       try {
         await writeFile2(temporaryPath, snapshotText, "utf8");
         await rename(temporaryPath, this.filePath);
@@ -8796,7 +8808,7 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
       agentId: agentIdSchema,
       name: external_exports.string().trim().min(1).max(80)
     }).parse(await context.req.json());
-    const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId);
+    const found = (await conversationTools[input.tool].list()).find((conversation) => conversation.id === input.conversationId && !conversation.inviteOnly);
     if (!found) return context.json({ error: "Conversation not found" }, 404);
     const { tool, id, title, cwd } = found;
     return context.json(await store.seatConversation(input.topicId, input.agentId, input.name, { tool, id, title, cwd }), 201);
@@ -9113,7 +9125,7 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
 
 // packages/server/src/index.ts
 var port = Number(process.env.CONSILIUM_PORT || 4337);
-var defaultStaticDir = join7(dirname2(fileURLToPath2(import.meta.url)), "../../web/dist");
+var defaultStaticDir = join7(dirname3(fileURLToPath2(import.meta.url)), "../../web/dist");
 var configuredStaticDir = process.env.CONSILIUM_STATIC_DIR || defaultStaticDir;
 var staticDir = existsSync7(join7(configuredStaticDir, "index.html")) ? configuredStaticDir : void 0;
 serve({ fetch: createApp(void 0, { staticDir }).fetch, hostname: "127.0.0.1", port });
