@@ -6,12 +6,14 @@ import "./ConversationActions.scss";
 interface ConversationActionsProps {
   disabled?: boolean;
   topicTitle?: string;
+  archived?: boolean;
   onEdit: () => void;
+  onArchive: (archived: boolean) => void;
   onReset: () => void;
   onDelete: () => void;
 }
 
-export function ConversationActions({ disabled, topicTitle, onEdit, onReset, onDelete }: ConversationActionsProps) {
+export function ConversationActions({ disabled, topicTitle, archived = false, onEdit, onArchive, onReset, onDelete }: ConversationActionsProps) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
   const rootRef = useRef<HTMLDivElement>(null);
@@ -54,6 +56,7 @@ export function ConversationActions({ disabled, topicTitle, onEdit, onReset, onD
     <button className="conversation-actions__trigger" type="button" disabled={disabled} onClick={() => setOpen((current) => !current)} aria-haspopup="menu" aria-expanded={open} aria-label={label} title={t("conversationActions.menu")}><Icon name={topicTitle ? "more_vert" : "more_horiz"} /></button>
     {open && <div className="conversation-actions__menu" ref={menuRef} popover="manual" role="menu" aria-label={label}>
       <button type="button" role="menuitem" onClick={act(onEdit)}>{t("conversationActions.edit")}</button>
+      <button type="button" role="menuitem" onClick={act(() => onArchive(!archived))}>{t(archived ? "conversationActions.unarchive" : "conversationActions.archive")}</button>
       <button type="button" role="menuitem" onClick={act(onReset)}>{t("conversationActions.reset")}</button>
       <button type="button" role="menuitem" onClick={act(onDelete)}>{t("conversationActions.delete")}</button>
     </div>}

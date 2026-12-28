@@ -73,6 +73,7 @@ export const api = {
   removeParticipant: (topicId: string, agentId: string) => request<Topic>(`/topics/${topicId}/participants/${encodeURIComponent(agentId)}`, {
     method: "DELETE",
   }),
+  archiveTopic: (topicId: string, archived: boolean) => request<Topic>(`/topics/${topicId}/${archived ? "archive" : "unarchive"}`, { method: "POST" }),
   resetTopic: (topicId: string) => request<Topic>(`/topics/${topicId}/reset`, { method: "POST" }),
   /** The given agents are deleted too, unless they have joined another topic in the meantime. */
   deleteTopic: (topicId: string, agentIds: string[] = []) =>

@@ -61,6 +61,7 @@ const sameAgents = (current: Agent[], next: Agent[]) =>
       && candidate.model === agent.model
       && candidate.status === agent.status
       && candidate.conversation?.id === agent.conversation?.id
+      && candidate.conversation?.open === agent.conversation?.open
       && candidate.activeTopicId === agent.activeTopicId
       && candidate.activeTopicTitle === agent.activeTopicTitle;
   });
@@ -75,6 +76,8 @@ const sameAuthorizations = (current: AuthorizationRequest[], next: Authorization
       && next[index]?.status === authorization.status
       && next[index]?.consumedAt === authorization.consumedAt);
 
+export const firstOpenTopicId = (topics: Topic[]) => topics.find((topic) => !topic.archivedAt)?.id;
+
 const sameTopics = (current: Topic[], next: Topic[]) =>
   current.length === next.length && current.every((topic, index) => {
     const candidate = next[index];
@@ -84,6 +87,7 @@ const sameTopics = (current: Topic[], next: Topic[]) =>
       && candidate.updatedAt === topic.updatedAt
       && candidate.messageCount === topic.messageCount
       && candidate.mentionKey === topic.mentionKey
+      && candidate.archivedAt === topic.archivedAt
       && candidate.participantIds.join("\u0000") === topic.participantIds.join("\u0000");
   });
 
@@ -119,7 +123,7 @@ export function useRoundTableData() {
     setTopics((current) => sameTopics(current, nextTopics) ? current : nextTopics);
     setActiveId((current) => {
       if (current && nextTopics.some((topic) => topic.id === current)) return current;
-      return nextTopics[0]?.id;
+      return firstOpenTopicId(nextTopics);
     });
     setReadMessageCounts((current) => {
       let changed = false;
@@ -204,7 +208,7 @@ export function useRoundTableData() {
     applyTopics(nextTopics);
     setAgents((current) => sameAgents(current, nextAgents) ? current : nextAgents);
     setUnreachable(false);
-    const currentTopicId = activeIdRef.current || nextTopics[0]?.id;
+    const currentTopicId = activeIdRef.current || firstOpenTopicId(nextTopics);
     if (currentTopicId) {
       await Promise.all([
         loadInitialMessages(currentTopicId),

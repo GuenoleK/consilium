@@ -21,7 +21,7 @@ import { SettingsDialog } from "./components/SettingsDialog/SettingsDialog";
 import { TableStage } from "./components/TableStage/TableStage";
 import { TopicList } from "./components/TopicList/TopicList";
 import { usePanelWidth } from "./hooks/usePanelWidth";
-import { mergeMessages, useRoundTableData } from "./hooks/useRoundTableData";
+import { firstOpenTopicId, mergeMessages, useRoundTableData } from "./hooks/useRoundTableData";
 import "./RoundTable.scss";
 
 interface ConfirmationRequest {
@@ -90,7 +90,7 @@ export function RoundTable() {
   const replyFocusRequestIdRef = useRef(0);
   const actionErrorTimerRef = useRef<number | undefined>(undefined);
   const activeTopic = topics.find((topic) => topic.id === activeId);
-  const noTopic = topicsLoaded && !topics.length;
+  const noTopic = topicsLoaded && !firstOpenTopicId(topics);
   const editedTopic = topics.find((topic) => topic.id === editTopicId);
 
   const showActionError = useCallback(() => {
@@ -170,6 +170,18 @@ export function RoundTable() {
     setReplyTo(message);
     setReplyFocusRequest({ topicId: activeId, id: ++replyFocusRequestIdRef.current });
   }, [activeId]);
+
+  const archiveTopic = async (topicId: string, archived: boolean) => {
+    setActionError(false);
+    try {
+      await api.archiveTopic(topicId, archived);
+      const nextTopics = await api.topics();
+      applyTopics(nextTopics);
+      if (archived && activeIdRef.current === topicId) setActiveId(firstOpenTopicId(nextTopics));
+    } catch {
+      showActionError();
+    }
+  };
 
   const resetTopic = (topicId: string) => {
     const topicTitle = topics.find((topic) => topic.id === topicId)?.title || t("roundTable.confirmations.fallbackTopicName");
@@ -452,6 +464,7 @@ export function RoundTable() {
       onSelectSearchResult={selectSearchResult}
       onCreate={() => { closeMobilePanel(); setNewTopicOpen(true); }}
       onEdit={(id) => { closeMobilePanel(); setEditTopicId(id); }}
+      onArchive={(id, archived) => void archiveTopic(id, archived)}
       onReset={(id) => { closeMobilePanel(); resetTopic(id); }}
       onDelete={(id) => { closeMobilePanel(); deleteTopic(id); }}
       onOpenSettings={() => { closeMobilePanel(); setSettingsOpen(true); }}
@@ -466,7 +479,7 @@ export function RoundTable() {
           <div className="round-table__topic-copy"><h1>{activeTopic?.title || t(noTopic ? "roundTable.header.noTopicTitle" : "roundTable.header.fallbackTitle")}</h1>{(!activeTopic || activeTopic.description) && <p>{activeTopic?.description || t(noTopic ? "roundTable.header.noTopicDescription" : "roundTable.header.fallbackDescription")}</p>}</div>
         </div>
         <div className="round-table__actions">
-          <ConversationActions disabled={!activeId} onEdit={() => setEditTopicId(activeId)} onReset={() => activeId && resetTopic(activeId)} onDelete={() => activeId && deleteTopic(activeId)} />
+          <ConversationActions disabled={!activeId} archived={Boolean(activeTopic?.archivedAt)} onEdit={() => setEditTopicId(activeId)} onArchive={(archived) => activeId && void archiveTopic(activeId, archived)} onReset={() => activeId && resetTopic(activeId)} onDelete={() => activeId && deleteTopic(activeId)} />
         </div>
         <button className="round-table__mobile-participants" type="button" onClick={() => setMobilePanel("agents")} aria-label={t("roundTable.header.showParticipants")}><Icon name="checklist" /></button>
       </header>
@@ -521,7 +534,7 @@ export function RoundTable() {
     />}
     <AgentPanel
       agents={agents}
-      topics={topics}
+      topics={topics.filter((topic) => !topic.archivedAt || topic.id === activeId)}
       activeTopicId={activeId}
       tasks={tasks}
       onDisconnect={(id) => void disconnectAgent(id)}

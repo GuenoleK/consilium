@@ -4,6 +4,7 @@ import { ConversationOpenError, type ConversationTools } from "./conversationToo
 
 const contextMessages = 20;
 const contextCharacters = 8_000;
+const openCheckIntervalMs = 20_000;
 const everyone = new Set(["all", "tous"]);
 
 /** Messages the conversation has not received yet, the most recent ones when there are too many. */
@@ -41,10 +42,39 @@ export class ConversationCaller {
   private readonly lastReadIds = new Map<string, string>();
   private readonly calls = new Map<string, { topicId: string; controller: AbortController }>();
 
+  /** Those that their tool itself refused: only an answer tells that they are free again. */
+  private readonly refused = new Set<string>();
+  private watchers = 0;
+  private watchTimer?: NodeJS.Timeout;
+  private checking?: Promise<void>;
+
   constructor(private readonly store: ConsiliumStore, private readonly tools: ConversationTools) {
     store.subscribe(({ type }) => {
       if (this.calls.size && (type === "agents" || type === "topics")) void this.stopAbandonedCalls();
     });
+  }
+
+  /** Keeps the table true while someone looks at it. Returns what ends it. */
+  watchOpen() {
+    if (++this.watchers === 1) {
+      void this.checkOpen();
+      this.watchTimer = setInterval(() => void this.checkOpen(), openCheckIntervalMs);
+      this.watchTimer.unref();
+    }
+    return () => { if (--this.watchers === 0) clearInterval(this.watchTimer); };
+  }
+
+  /** Asks the tools which of the seated conversations they hold. */
+  checkOpen() {
+    this.checking ??= (async () => {
+      for (const { id, status, conversation } of await this.store.listAgents()) {
+        if (!conversation || conversation.fresh || status === "offline" || this.calls.has(id) || this.refused.has(id)) continue;
+        const open = await this.tools[conversation.tool].isOpen(conversation.id).catch(() => undefined);
+        // A call may have started meanwhile: the tool then holds it for Consilium.
+        if (open !== undefined && !this.calls.has(id)) await this.store.setConversationOpen(id, open);
+      }
+    })().catch((error: unknown) => console.error(error)).finally(() => { this.checking = undefined; });
+    return this.checking;
   }
 
   /** Only the user wakes a conversation: two of them could otherwise call each other endlessly. */
@@ -93,21 +123,27 @@ export class ConversationCaller {
     await this.store.setConversationActivity(agentId, topic);
     try {
       if (!conversation.fresh && await tool.isOpen(conversation.id)) {
+        await this.store.setConversationOpen(agentId, true);
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }
+      if (!this.refused.has(agentId)) await this.store.setConversationOpen(agentId, false);
       const { fresh, cwd, model, effort } = conversation;
       const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
       const prompt = buildPrompt(agent, topic, messages);
       const { id, answer } = fresh
         ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal)
         : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
+      this.refused.delete(agentId);
+      await this.store.setConversationOpen(agentId, false);
       if (fresh) await this.store.setConversationCreated(agentId, conversation.id, id);
       if (messages.length) this.lastReadIds.set(`${id}:${topicId}`, messages.at(-1)!.id);
       if (!signal.aborted) await this.post(topicId, agent, answer);
     } catch (error) {
       if (signal.aborted) return;
       if (error instanceof ConversationOpenError) {
+        this.refused.add(agentId);
+        await this.store.setConversationOpen(agentId, true);
         await this.notify(topicId, { code: "conversation-open", agentName: name, tool: conversation.tool });
         return;
       }

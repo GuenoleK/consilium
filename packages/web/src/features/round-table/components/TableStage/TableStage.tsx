@@ -5,6 +5,7 @@ import { Icon } from "../../../../shared/components/Icon/Icon";
 import type { TableSize } from "../../panelLayout";
 import { AgentToken, type TokenMood } from "../AgentToken/AgentToken";
 import { HUMAN_ID } from "../AgentToken/agentIdentity";
+import { conversationToolNames } from "../ConversationDialog/conversationTools";
 import { effortName } from "../NewAgentDialog/efforts";
 import { EffortMenu } from "./EffortMenu";
 import { ExchangeTrail } from "./ExchangeTrail";
@@ -127,7 +128,8 @@ export function TableStage({ layout, size, topicId, agents, allAgents, messages,
     const place = places.get(agent.id.toLowerCase())!;
     const mood = moodOf(agent);
     const busyElsewhere = agent.status === "working" && Boolean(agent.activeTopicId) && agent.activeTopicId !== topicId;
-    const status = t(mood === "idle" && busyElsewhere ? "tableStage.status.elsewhere" : `tableStage.status.${mood}`);
+    const openIn = !unreachable && mood === "offline" && agent.status !== "offline" && agent.conversation?.open ? conversationToolNames[agent.conversation.tool] : undefined;
+    const status = openIn ? t("tableStage.status.open", { tool: openIn }) : t(mood === "idle" && busyElsewhere ? "tableStage.status.elsewhere" : `tableStage.status.${mood}`);
     const lean = layout !== "rail" && citedIds.includes(agent.id);
     return <div key={agent.id} className={`table-stage__seat table-stage__seat--${phase}${lean ? " table-stage__seat--cited" : ""}${place.outY < -.35 ? " table-stage__seat--top" : ""}`} style={seatStyle(place)}>
       <div className="table-stage__person">
