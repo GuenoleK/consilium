@@ -88,6 +88,7 @@ const presence = async (status: "listening" | "working", topic?: { id: string; t
 
 const deliver = async (batches: TopicBatch[], timedOut: boolean) => {
   const { messages, omitted } = deliverBatches(batches, cursors, agentId, wakeOn);
+  await Promise.all(batches.map(({ topic }) => client.markRead(agentId, topic.id, cursors.forTopic(topic.id), ownerSessionId)));
   const topicTitles = Object.fromEntries(batches.map((batch) => [batch.topic.id, batch.topic.title]));
   finish({ timedOut, disconnected: false, topics: topicTitles, messages: messages.map(slimMessage), ...(omitted ? { omitted } : {}) });
 };

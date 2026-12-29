@@ -1,10 +1,12 @@
-import { memo, useCallback, useEffect, useLayoutEffect, useRef, useState } from "react";
+import { memo, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from "react";
 import type { Agent, Message } from "@consilium/core";
 import { useTranslation } from "../../../../i18n";
 import { useThinkingAgents } from "./useThinkingAgents";
 import { AgentTypingIndicator } from "../AgentTypingIndicator/AgentTypingIndicator";
 import { formatMessageDayLabel, localDayKey } from "./groupMessageDates";
 import { MessageItem } from "./MessageItem";
+import { UnreadNotice } from "../UnreadNotice/UnreadNotice";
+import { unreadMentions } from "../UnreadNotice/unreadMentions";
 import "./MessageList.scss";
 
 const REPLY_TARGET_HIGHLIGHT_DURATION = 1800;
@@ -82,6 +84,7 @@ export const MessageList = memo(function MessageList({
   topicId,
   ready,
   messages,
+  agents,
   typingAgents,
   hasMoreBefore,
   loadingOlder,
@@ -91,10 +94,13 @@ export const MessageList = memo(function MessageList({
   onReply,
   onOpenTopic,
   onOpenCreation,
+  onDisconnect,
 }: {
   topicId?: string;
   ready: boolean;
   messages: Message[];
+  /** Those seated in this topic. */
+  agents: Agent[];
   typingAgents: Agent[];
   hasMoreBefore: boolean;
   loadingOlder: boolean;
@@ -104,6 +110,7 @@ export const MessageList = memo(function MessageList({
   onReply: (message: Message) => void;
   onOpenTopic: (topicId: string) => void;
   onOpenCreation: (messageId: string, attachmentId: string) => void;
+  onDisconnect: (agentId: string) => void;
 }) {
   const { t, locale } = useTranslation();
   const listRef = useRef<HTMLDivElement>(null);
@@ -263,6 +270,12 @@ export const MessageList = memo(function MessageList({
     else bodyRefs.current.delete(messageId);
   }, []);
 
+  const followEnd = useCallback(() => {
+    const list = listRef.current;
+    if (list && shouldFollowRef.current) list.scrollTop = list.scrollHeight;
+  }, []);
+
+  const unread = useMemo(() => unreadMentions(messages, agents), [agents, messages]);
   const nowDate = new Date();
   const dayLabels = { today: t("messageList.today"), yesterday: t("messageList.yesterday") };
 
@@ -299,6 +312,7 @@ export const MessageList = memo(function MessageList({
           onOpenTopic={onOpenTopic}
           onOpenCreation={onOpenCreation}
         />
+        {unread.get(message.id)?.map((agent) => <UnreadNotice key={agent.id} agent={agent} onShown={followEnd} onDisconnect={onDisconnect} />)}
       </div>;
     })}
     <AgentTypingIndicator thinking={thinking} />

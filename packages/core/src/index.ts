@@ -125,6 +125,8 @@ export const agentSchema = z.object({
     open: z.boolean().optional(),
   }).optional(),
   lastSeenAt: z.string(),
+  /** For each topic, the time of the last message that reached the agent. A topic is missing until the agent tells. */
+  readUpTo: z.record(z.string(), z.string()).optional(),
 });
 
 export const taskInstructionSchema = z.object({

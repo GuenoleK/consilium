@@ -117,7 +117,11 @@ const readerFor = (agentId?: string) => agentId || (agentStates.size === 1 ? [..
 
 const rememberCursor = (agentId: string | undefined, topicId: string, cursor?: string) => {
   const reader = readerFor(agentId);
-  if (reader && cursor) stateFor(reader).readCursors.set(topicId, cursor);
+  if (!reader || !cursor) return;
+  const { readCursors } = stateFor(reader);
+  const known = readCursors.get(topicId);
+  readCursors.set(topicId, cursor);
+  if (!known || cursor > known) void client.markRead(reader, topicId, cursor, sessionId);
 };
 
 const setActivePresence = (presence: PresenceUpdate) => {
@@ -374,6 +378,7 @@ server.registerTool("wait_for_messages", {
   let observedOwnerSeenAt: string | undefined;
   const deliver = (batches: TopicBatch[], timedOut: boolean) => {
     const { messages, omitted } = deliverBatches(batches, listenerCursors, agentId, wakeOn);
+    for (const { topic } of batches) void client.markRead(agentId, topic.id, listenerCursors.forTopic(topic.id), sessionId);
     return result({
       ...base(), timedOut, messages,
       ...(batches.length === 1 ? { topicId: batches[0].topic.id } : {}),
@@ -523,7 +528,7 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   } else if (topicName) seat = { topicNotFound: topicName, topics: topics.filter((topic) => !topic.archivedAt).map(({ id: topicId, title }) => ({ id: topicId, title })) };
   return result({ ...agent, registered: true, recoveredFromSessionHandoff, ...seat, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
 });
-server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => result(await client.listAgents()));
+server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => result((await client.listAgents()).map(({ readUpTo, ...agent }) => agent)));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {
   agentId: z.string().min(1),
 }, async ({ agentId }) => {

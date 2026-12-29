@@ -69,6 +69,10 @@ export class ConsiliumClient {
       body: sessionId ? JSON.stringify({ sessionId }) : undefined,
     });
   }
+  /** Lets the user see which messages reached the agent. The site may be older or away: reading never depends on it. */
+  async markRead(agentId: string, topicId: string, readUpTo: string, sessionId?: string) {
+    await this.request<Agent>(`/api/agents/${agentId}/read`, { method: "POST", body: JSON.stringify({ topicId, readUpTo, sessionId }) }).catch(() => undefined);
+  }
   listTasks(filters: { topicId?: string; assignedAgentId?: string; activeOnly?: boolean } = {}) {
     const query = new URLSearchParams();
     if (filters.topicId) query.set("topicId", filters.topicId);

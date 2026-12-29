@@ -63,7 +63,8 @@ const sameAgents = (current: Agent[], next: Agent[]) =>
       && candidate.conversation?.id === agent.conversation?.id
       && candidate.conversation?.open === agent.conversation?.open
       && candidate.activeTopicId === agent.activeTopicId
-      && candidate.activeTopicTitle === agent.activeTopicTitle;
+      && candidate.activeTopicTitle === agent.activeTopicTitle
+      && JSON.stringify(candidate.readUpTo) === JSON.stringify(agent.readUpTo);
   });
 
 const sameTasks = (current: ConsiliumTask[], next: ConsiliumTask[]) =>
