@@ -1,6 +1,6 @@
 {
   "name": "@dreambel-tech/consilium",
-  "version": "0.4.5",
+  "version": "0.4.6",
   "description": "A local round table where several AI agents and you talk in the same conversation.",
   "type": "module",
   "license": "MIT",

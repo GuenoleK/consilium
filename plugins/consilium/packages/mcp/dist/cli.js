@@ -4127,7 +4127,7 @@ var init_dist = __esm({
   "packages/core/dist/index.js"() {
     "use strict";
     init_zod();
-    CONSILIUM_VERSION = "0.4.5";
+    CONSILIUM_VERSION = "0.4.6";
     AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
     MAX_ATTACHMENT_MB = 25;
@@ -4228,7 +4228,9 @@ var init_dist = __esm({
         /** It is open in its own tool: Consilium cannot wake it up for now. */
         open: external_exports.boolean().optional()
       }).optional(),
-      lastSeenAt: external_exports.string()
+      lastSeenAt: external_exports.string(),
+      /** For each topic, the time of the last message that reached the agent. A topic is missing until the agent tells. */
+      readUpTo: external_exports.record(external_exports.string(), external_exports.string()).optional()
     });
     taskInstructionSchema = external_exports.object({
       id: external_exports.string(),
@@ -4535,6 +4537,10 @@ var init_client = __esm({
           method: "POST",
           body: sessionId ? JSON.stringify({ sessionId }) : void 0
         });
+      }
+      /** Lets the user see which messages reached the agent. The site may be older or away: reading never depends on it. */
+      async markRead(agentId2, topicId, readUpTo, sessionId) {
+        await this.request(`/api/agents/${agentId2}/read`, { method: "POST", body: JSON.stringify({ topicId, readUpTo, sessionId }) }).catch(() => void 0);
       }
       listTasks(filters = {}) {
         const query = new URLSearchParams();
@@ -5016,6 +5022,7 @@ var init_listen = __esm({
     };
     deliver = async (batches, timedOut) => {
       const { messages, omitted } = deliverBatches(batches, cursors, agentId, wakeOn);
+      await Promise.all(batches.map(({ topic }) => client.markRead(agentId, topic.id, cursors.forTopic(topic.id), ownerSessionId)));
       const topicTitles = Object.fromEntries(batches.map((batch) => [batch.topic.id, batch.topic.title]));
       finish({ timedOut, disconnected: false, topics: topicTitles, messages: messages.map(slimMessage), ...omitted ? { omitted } : {} });
     };

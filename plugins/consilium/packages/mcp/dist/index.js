@@ -21115,7 +21115,7 @@ import { basename as basename2, extname, join as join3 } from "node:path";
 import { fileURLToPath as fileURLToPath2 } from "node:url";
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.5";
+var CONSILIUM_VERSION = "0.4.6";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -21216,7 +21216,9 @@ var agentSchema = external_exports.object({
     /** It is open in its own tool: Consilium cannot wake it up for now. */
     open: external_exports.boolean().optional()
   }).optional(),
-  lastSeenAt: external_exports.string()
+  lastSeenAt: external_exports.string(),
+  /** For each topic, the time of the last message that reached the agent. A topic is missing until the agent tells. */
+  readUpTo: external_exports.record(external_exports.string(), external_exports.string()).optional()
 });
 var taskInstructionSchema = external_exports.object({
   id: external_exports.string(),
@@ -21361,6 +21363,10 @@ var ConsiliumClient = class {
       method: "POST",
       body: sessionId2 ? JSON.stringify({ sessionId: sessionId2 }) : void 0
     });
+  }
+  /** Lets the user see which messages reached the agent. The site may be older or away: reading never depends on it. */
+  async markRead(agentId, topicId, readUpTo, sessionId2) {
+    await this.request(`/api/agents/${agentId}/read`, { method: "POST", body: JSON.stringify({ topicId, readUpTo, sessionId: sessionId2 }) }).catch(() => void 0);
   }
   listTasks(filters = {}) {
     const query = new URLSearchParams();
@@ -22088,7 +22094,11 @@ var stateFor = (agentId) => {
 var readerFor = (agentId) => agentId || (agentStates.size === 1 ? [...agentStates.keys()][0] : void 0);
 var rememberCursor = (agentId, topicId, cursor) => {
   const reader = readerFor(agentId);
-  if (reader && cursor) stateFor(reader).readCursors.set(topicId, cursor);
+  if (!reader || !cursor) return;
+  const { readCursors } = stateFor(reader);
+  const known = readCursors.get(topicId);
+  readCursors.set(topicId, cursor);
+  if (!known || cursor > known) void client.markRead(reader, topicId, cursor, sessionId);
 };
 var setActivePresence = (presence) => {
   const state = stateFor(presence.id);
@@ -22347,6 +22357,7 @@ server.registerTool("wait_for_messages", {
   let observedOwnerSeenAt;
   const deliver = (batches, timedOut) => {
     const { messages, omitted } = deliverBatches(batches, listenerCursors, agentId, wakeOn);
+    for (const { topic } of batches) void client.markRead(agentId, topic.id, listenerCursors.forTopic(topic.id), sessionId);
     return toolResult({
       ...base(),
       timedOut,
@@ -22484,7 +22495,7 @@ server.tool("register_agent", "Register or refresh an agent presence at the tabl
   } else if (topicName) seat = { topicNotFound: topicName, topics: topics.filter((topic) => !topic.archivedAt).map(({ id: topicId, title }) => ({ id: topicId, title })) };
   return toolResult({ ...agent, registered: true, recoveredFromSessionHandoff, ...seat, webUrl: consiliumServer.url, listenCommand: `node "${listenEntry}" --agent ${id} --wake human --timeout 3600` });
 });
-server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => toolResult(await client.listAgents()));
+server.tool("list_agents", "List agents known to Consilium and their presence.", {}, async () => toolResult((await client.listAgents()).map(({ readUpTo, ...agent }) => agent)));
 server.tool("disconnect_agent", "Disconnect an agent from its continuous listening loop.", {
   agentId: external_exports.string().min(1)
 }, async ({ agentId }) => {

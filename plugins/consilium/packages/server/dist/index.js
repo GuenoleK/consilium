@@ -7040,7 +7040,7 @@ var coerce = {
 var NEVER = INVALID;
 
 // packages/core/dist/index.js
-var CONSILIUM_VERSION = "0.4.5";
+var CONSILIUM_VERSION = "0.4.6";
 var AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 var agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
 var MAX_ATTACHMENT_MB = 25;
@@ -7145,7 +7145,9 @@ var agentSchema = external_exports.object({
     /** It is open in its own tool: Consilium cannot wake it up for now. */
     open: external_exports.boolean().optional()
   }).optional(),
-  lastSeenAt: external_exports.string()
+  lastSeenAt: external_exports.string(),
+  /** For each topic, the time of the last message that reached the agent. A topic is missing until the agent tells. */
+  readUpTo: external_exports.record(external_exports.string(), external_exports.string()).optional()
 });
 var taskInstructionSchema = external_exports.object({
   id: external_exports.string(),
@@ -7821,6 +7823,7 @@ var ConversationCaller = class {
       const { fresh, cwd, model, effort } = conversation;
       const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
       const prompt = buildPrompt(agent, topic, messages);
+      if (messages.length) await this.store.markRead(agentId, topicId, messages.at(-1).createdAt);
       const { id, answer } = fresh ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal) : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
       this.refused.delete(agentId);
       await this.store.setConversationOpen(agentId, false);
@@ -8237,6 +8240,7 @@ var ConsiliumStore = class {
         agent.activeTopicTitle = void 0;
         agentsChanged = true;
       }
+      if (agent.readUpTo) delete agent.readUpTo[id];
     }
     await this.persist();
     this.emit("topics", id);
@@ -8417,6 +8421,8 @@ var ConsiliumStore = class {
         lastSeenAt: agent.lastSeenAt,
         // A connected process answers from now on.
         conversation: void 0,
+        // Another process may be an older version, which never tells what it reads.
+        ...found.sessionId !== nextSessionId ? { readUpTo: void 0 } : {},
         ...agent.model ? { model: agent.model } : {}
       });
       if (durableChanged) {
@@ -8433,6 +8439,17 @@ var ConsiliumStore = class {
     await this.persist();
     this.emit("agents");
     await this.seatIn(joinedTopicId, agent.id);
+    return agent;
+  }
+  /** The messages of a topic reached the agent, up to this one. */
+  async markRead(agentId, topicId, readUpTo, sessionId) {
+    const agent = await this.getAgent(agentId);
+    if (!agent || !this.snapshot.topics.some((topic) => topic.id === topicId)) return void 0;
+    if (agent.sessionId && agent.sessionId !== sessionId) return agent;
+    if ((agent.readUpTo?.[topicId] ?? "") >= readUpTo) return agent;
+    agent.readUpTo = { ...agent.readUpTo, [topicId]: readUpTo };
+    await this.persist();
+    this.emit("agents");
     return agent;
   }
   /** The topic may have been deleted in the meantime. */
@@ -9068,6 +9085,15 @@ var createApp = (store = new ConsiliumStore(), options = {}) => {
     const input = external_exports.object({ sessionId: external_exports.string().trim().min(1).max(120).optional() }).parse(body);
     const agent = await store.disconnectAgent(context.req.param("id"), input.sessionId);
     return agent ? context.json(agent) : context.json({ error: "Agent not found" }, 404);
+  });
+  app.post("/api/agents/:id/read", async (context) => {
+    const input = external_exports.object({
+      topicId: external_exports.string().min(1),
+      readUpTo: external_exports.string().datetime(),
+      sessionId: external_exports.string().trim().min(1).max(120).optional()
+    }).parse(await context.req.json());
+    const agent = await store.markRead(context.req.param("id"), input.topicId, input.readUpTo, input.sessionId);
+    return agent ? context.json(agent) : context.json({ error: "Agent or topic not found" }, 404);
   });
   app.delete("/api/agents/:id", async (context) => {
     const parsedId = agentIdSchema.safeParse(context.req.param("id"));
