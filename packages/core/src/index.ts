@@ -1,7 +1,7 @@
 import { z } from "zod";
 
 /** Version of the whole application: a site left running by an older version is replaced by a newer one. */
-export const CONSILIUM_VERSION = "0.4.5";
+export const CONSILIUM_VERSION = "0.4.6";
 
 export const AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
 export const agentIdSchema = z.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
