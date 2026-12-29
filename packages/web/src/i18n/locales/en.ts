@@ -323,6 +323,13 @@ export const en = {
     heading: "Reference a conversation",
   },
 
+  unreadNotice: {
+    working: "Not read yet: {name} is finishing a step.",
+    waiting: "Not read yet by {name}.",
+    disconnect: "Disconnect",
+    disconnectLabel: "Disconnect {name}",
+  },
+
   messageList: {
     notice: {
       "conversation-open": "{name} was not woken up: this conversation is open in {tool}. Close it there and write again, or ask it there to join Consilium.",

@@ -395,6 +395,13 @@ export const createApp = (store = new ConsiliumStore(), options: CreateAppOption
     const agent = await store.disconnectAgent(context.req.param("id"), input.sessionId);
     return agent ? context.json(agent) : context.json({ error: "Agent not found" }, 404);
   });
+  app.post("/api/agents/:id/read", async (context) => {
+    const input = z.object({
+      topicId: z.string().min(1), readUpTo: z.string().datetime(), sessionId: z.string().trim().min(1).max(120).optional(),
+    }).parse(await context.req.json());
+    const agent = await store.markRead(context.req.param("id"), input.topicId, input.readUpTo, input.sessionId);
+    return agent ? context.json(agent) : context.json({ error: "Agent or topic not found" }, 404);
+  });
   app.delete("/api/agents/:id", async (context) => {
     const parsedId = agentIdSchema.safeParse(context.req.param("id"));
     if (!parsedId.success) return context.json({ error: "Invalid agent id" }, 400);

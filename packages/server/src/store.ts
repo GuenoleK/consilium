@@ -374,6 +374,7 @@ export class ConsiliumStore {
         agent.activeTopicTitle = undefined;
         agentsChanged = true;
       }
+      if (agent.readUpTo) delete agent.readUpTo[id];
     }
     await this.persist();
     this.emit("topics", id);
@@ -585,6 +586,8 @@ export class ConsiliumStore {
         lastSeenAt: agent.lastSeenAt,
         // A connected process answers from now on.
         conversation: undefined,
+        // Another process may be an older version, which never tells what it reads.
+        ...(found.sessionId !== nextSessionId ? { readUpTo: undefined } : {}),
         ...(agent.model ? { model: agent.model } : {}),
       });
       if (durableChanged) {
@@ -603,6 +606,18 @@ export class ConsiliumStore {
     await this.persist();
     this.emit("agents");
     await this.seatIn(joinedTopicId, agent.id);
+    return agent;
+  }
+
+  /** The messages of a topic reached the agent, up to this one. */
+  async markRead(agentId: string, topicId: string, readUpTo: string, sessionId?: string) {
+    const agent = await this.getAgent(agentId);
+    if (!agent || !this.snapshot.topics.some((topic) => topic.id === topicId)) return undefined;
+    if (agent.sessionId && agent.sessionId !== sessionId) return agent;
+    if ((agent.readUpTo?.[topicId] ?? "") >= readUpTo) return agent;
+    agent.readUpTo = { ...agent.readUpTo, [topicId]: readUpTo };
+    await this.persist();
+    this.emit("agents");
     return agent;
   }
 

@@ -321,6 +321,13 @@ export const fr: Translations = {
     heading: "Référencer une conversation",
   },
 
+  unreadNotice: {
+    working: "Pas encore lu : {name} termine une étape.",
+    waiting: "Pas encore lu par {name}.",
+    disconnect: "Déconnecter",
+    disconnectLabel: "Déconnecter {name}",
+  },
+
   messageList: {
     notice: {
       "conversation-open": "{name} n’a pas été réveillé : cette conversation est ouverte dans {tool}. Fermez-la là-bas puis écrivez à nouveau, ou demandez-lui là-bas de rejoindre Consilium.",

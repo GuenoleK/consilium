@@ -227,7 +227,7 @@ export function RoundTable() {
     });
   };
 
-  const disconnectAgent = (agentId: string) => {
+  const disconnectAgent = useCallback((agentId: string) => {
     const agent = agents.find((candidate) => candidate.id === agentId);
     const agentName = agent?.name || agentId;
     setConfirmation({
@@ -241,7 +241,7 @@ export function RoundTable() {
         await refreshAgents();
       },
     });
-  };
+  }, [agents, refreshAgents, t]);
 
   const deleteAgent = (agentId: string) => {
     const agent = agents.find((candidate) => candidate.id === agentId);
@@ -491,6 +491,7 @@ export function RoundTable() {
             topicId={activeId}
             ready={initialTopicLoaded}
             messages={messages}
+            agents={activeTopicAgents}
             typingAgents={typingAgents}
             hasMoreBefore={hasMoreMessagesBefore}
             loadingOlder={loadingOlderMessages}
@@ -500,6 +501,7 @@ export function RoundTable() {
             onReply={replyToMessage}
             onOpenTopic={openTopic}
             onOpenCreation={showCreation}
+            onDisconnect={disconnectAgent}
           />}
       <div className="round-table__composer-area">
         {unreachable && messages.length > 0 && <p className="round-table__offline" role="status"><Icon name="cloud_off" />{t("roundTable.error.unreachable")}</p>}

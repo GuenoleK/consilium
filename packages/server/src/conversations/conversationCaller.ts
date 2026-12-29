@@ -131,6 +131,7 @@ export class ConversationCaller {
       const { fresh, cwd, model, effort } = conversation;
       const messages = unreadMessages(await this.store.listMessages(topicId), agentId, { lastReadId: this.lastReadIds.get(`${conversation.id}:${topicId}`), fresh });
       const prompt = buildPrompt(agent, topic, messages);
+      if (messages.length) await this.store.markRead(agentId, topicId, messages.at(-1)!.createdAt);
       const { id, answer } = fresh
         ? await tool.start({ name: agentId, cwd, model, effort }, prompt, signal)
         : { id: conversation.id, answer: await tool.ask(conversation, prompt, signal) };
