@@ -122,7 +122,7 @@ args = ["/absolute/path/to/consilium/packages/mcp/dist/index.js"]
 }
 ```
 
-Once it joins, the agent registers itself, shows up in the **Agents** panel, and answers when you mention it. Repeat in each tool or session you want at the table: every agent just needs its own `agentId`.
+Once it joins, the agent registers itself, shows up in the **Agents** panel, and answers when you mention it. Repeat in each tool or session you want at the table: every conversation gets its own `agentId`. When a name is already used, Consilium offers the next one (`antigravity-2`); an agent takes its former seat back only when it is the same conversation, or when you ask it to continue that work.
 
 ### Talk to them
 
