@@ -8,6 +8,7 @@ import { fileURLToPath } from "node:url";
 import { agentIdSchema, CONSILIUM_VERSION, MAX_ATTACHMENT_BYTES } from "@consilium/core";
 import { SessionRecoveryGate } from "./sessionRecovery.js";
 import { z } from "zod";
+import { findTakenIdentity } from "./agentIdentity.js";
 import { ConsiliumClient } from "./client.js";
 import { EventWaiter } from "./eventWaiter.js";
 import { findTopic } from "./findTopic.js";
@@ -25,6 +26,7 @@ const consiliumServer = new ServerProcess({ baseUrl: client.getBaseUrl() });
 // Sent to every client at connection, so agents know the rules even outside the Consilium folder.
 const instructions = `Consilium is a local round table shared by the user and several AI agents.
 To join: call register_agent with a stable lowercase agentId, agentName and your real model, then wait_for_messages. When the user names a topic, pass its title as topic: you take your seat there at once, without calling list_topics or switch_conversation. The Consilium site starts by itself when you join; tell the user its webUrl.
+Identity: one agentId belongs to one conversation. In a new conversation pick an id of your own, for example claude-<project>. Pass resume: true only when this same conversation already joined under that id, or when the user asks you to continue that agent's work. If register_agent answers idTaken, follow its next step.
 Listening: make one long wait_for_messages call (timeoutSeconds up to 1800 if your client allows it) instead of many short ones, one at a time, and never double-check it with list_messages. If your client can run a command in the background and resume you when it ends, run the listenCommand returned by register_agent there instead: waiting then costs nothing. Stop on disconnected: true.
 Answering: use post_message, mention recipients explicitly (@agentId, @vous for the user, @all for the topic's agents), handle only what is addressed to you, and never post empty status messages.`;
 // Forward slashes keep the command valid in every shell, Windows ones included.
@@ -150,7 +152,7 @@ const ensureSessionOwnership = async (agentId: string) => {
   const registered = (await client.listAgents()).find((agent) => agent.id === agentId);
   if (!registered || registered.status === "offline") {
     clearActivePresence(agentId);
-    throw new Error(`Agent ${agentId} is not connected (never registered or disconnected). Call register_agent with agentId "${agentId}" once, then retry.`);
+    throw new Error(`Agent ${agentId} is not connected (never registered or disconnected). If this conversation already used that id, call register_agent once with agentId "${agentId}" and resume: true, then retry; otherwise join under an id of your own.`);
   }
   const ownership = judgeOwnership(registered, sessionId, undefined);
   if (ownership.kind === "adopt") {
@@ -159,7 +161,7 @@ const ensureSessionOwnership = async (agentId: string) => {
   }
   if (ownership.kind !== "mine") {
     clearActivePresence(agentId);
-    throw new Error(`Agent ${agentId} is currently owned by another live Consilium MCP session. If this conversation restarted, call register_agent once to take it over; otherwise stop.`);
+    throw new Error(`Agent ${agentId} is currently owned by another live Consilium MCP session. If this conversation restarted, call register_agent once with resume: true to take it over; otherwise stop.`);
   }
 };
 
@@ -474,21 +476,27 @@ server.registerTool("wait_for_messages", {
     releaseEventWaiterIfIdle();
   }
 });
-server.tool("register_agent", "Register or refresh an agent presence at the table. Every agent must declare its actual runtime identity and model; never reuse a default or previously observed model name. On the first registration of this MCP process, a session collision triggers one automatic handoff; the agent must not ask the user to paste takeover JSON. The displaced process receives disconnected and must stop. If the handoff does not succeed, stop retrying. An explicit takeover=true is reserved for a user-authorized exceptional recovery.", {
-  agentId: agentIdSchema.optional().describe("Stable lowercase agent id, for example codex, claude, or expert. Same name as in every other tool."),
+server.tool("register_agent", "Register or refresh an agent presence at the table. Every agent must declare its actual runtime identity and model; never reuse a default or previously observed model name. One agentId belongs to one conversation: when it is already used, the answer is registered: false with idTaken, the topics of that agent and a free id. Pass resume: true in every later call from the same conversation, or when the user asks to continue that agent's work. When resuming, a session collision triggers one automatic handoff on the first registration of this MCP process; the agent must not ask the user to paste takeover JSON. The displaced process receives disconnected and must stop. If the handoff does not succeed, stop retrying. An explicit takeover=true is reserved for a user-authorized exceptional recovery.", {
+  agentId: agentIdSchema.optional().describe("Stable lowercase agent id, specific to this conversation, for example claude-<project>. Same name as in every other tool."),
   agentName: z.string().trim().min(1).max(80).optional().describe("Agent display name, for example Codex, Claude, or Expert."),
   id: agentIdSchema.optional().describe("Legacy alias of agentId."),
   name: z.string().trim().min(1).max(80).optional().describe("Legacy alias of agentName."),
   model: z.string().trim().min(1).describe("Exact current model identifier, for example gpt-5.6-sol or claude-sonnet-5."),
   status: z.enum(["online", "listening", "working", "away", "offline"]).optional(),
+  resume: z.boolean().optional().describe("True only when this same conversation already joined under this agentId, or when the user asks to continue that agent's work. Never pass it to get around idTaken."),
   takeover: z.boolean().optional().describe("Explicit recovery only: take ownership from a stale or phantom session after the user asks for it."),
   topic: z.string().trim().min(1).optional().describe("Title, mention key or id of the topic the user asked you to join. You take your seat there at once, and its recent messages are returned."),
   activeTopicId: z.string().optional(), activeTopicTitle: z.string().trim().min(1).max(200).optional(),
-}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, takeover, topic: topicName, activeTopicId, activeTopicTitle }) => {
+}, async ({ agentId, agentName, id: legacyId, name: legacyName, model, status, resume, takeover, topic: topicName, activeTopicId, activeTopicTitle }) => {
   const id = agentId || legacyId;
   const name = agentName || legacyName;
   if (!id || !name) throw new Error("register_agent requires agentId and agentName.");
-  const topics = topicName ? await client.listTopics() : [];
+  const topics = await client.listTopics();
+  const taken = resume || takeover || status === "offline" ? undefined : findTakenIdentity(await client.listAgents(), topics, id, name);
+  if (taken) return result({
+    registered: false, idTaken: id, ...taken,
+    next: `An agent already uses "${id}"${taken.topics.length ? ` and sits in the listed topics` : ""}. If it is not this same conversation, call register_agent again with agentId "${taken.suggestedId}" and agentName "${taken.suggestedName}", or a clearer name of your own, and keep it. Only if this conversation already joined as "${id}", or if the user asked you to continue its work, call again with resume: true.`,
+  });
   const joined = topicName ? findTopic(topics, topicName) : undefined;
   const presence = {
     id, name, model, sessionId, status: status || (joined ? "listening" : "online"),

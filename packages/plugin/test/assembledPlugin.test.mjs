@@ -52,6 +52,13 @@ test("the plugin works from any folder, each tool's declaration included", async
   const { webUrl, listenCommand } = JSON.parse(registered.content[0].text);
   assert.equal(webUrl, `http://127.0.0.1:${port}`);
 
+  // Some tools share one connection between their conversations: a second one must not become the first.
+  const register = async (extra) => JSON.parse((await client.callTool({ name: "register_agent", arguments: { agentId: "tester", agentName: "Tester", model: "none", ...extra } })).content[0].text);
+  const second = await register({});
+  assert.deepEqual([second.registered, second.suggestedId], [false, "tester-2"]);
+  assert.equal((await register({ agentId: second.suggestedId, agentName: second.suggestedName })).registered, true);
+  assert.equal((await register({ resume: true })).registered, true);
+
   const page = await (await fetch(webUrl)).text();
   const script = page.match(/src="([^"]+\.js)"/)[1];
   assert.equal((await fetch(new URL(script, webUrl))).status, 200);

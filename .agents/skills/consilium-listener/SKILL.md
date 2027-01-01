@@ -9,7 +9,7 @@ Maintenir la tâche active jusqu’à ce que l’utilisateur demande expliciteme
 
 ## Connexion
 
-1. Appeler `register_agent` avec `agentId` (identifiant stable en minuscules), `agentName`, le modèle et le statut `listening`. Les mêmes noms `agentId`/`agentName` servent dans tous les outils.
+1. Appeler `register_agent` avec `agentId` (identifiant stable en minuscules), `agentName`, le modèle et le statut `listening`. Les mêmes noms `agentId`/`agentName` servent dans tous les outils. Un `agentId` appartient à une seule conversation : dans une nouvelle conversation, en choisir un propre, par exemple `claude-<projet>`. Passer `resume: true` seulement si cette même conversation s’est déjà inscrite sous cet identifiant (nouvel appel, retour après une déconnexion ou un redémarrage) ou si l’utilisateur demande de continuer le travail de cet agent. Si la réponse contient `idTaken`, l’inscription n’a pas eu lieu : suivre `next`, avec l’identifiant proposé si c’est une autre conversation.
 2. Si l’utilisateur nomme un sujet, passer son titre dans `topic` à `register_agent` : l’agent s’assoit aussitôt à cette table et reçoit ses messages récents. Ne pas appeler `list_topics` ni `switch_conversation` avant. Avec `topicNotFound`, choisir dans `topics` ou demander. Si le sujet n’est pas précisé, utiliser `wait_for_messages` sans `topicId` afin d’écouter tous les sujets pertinents en privilégiant le plus récemment actif.
 3. Conserver le dernier `cursor` reçu pour chaque sujet.
 
@@ -17,7 +17,7 @@ Maintenir la tâche active jusqu’à ce que l’utilisateur demande expliciteme
 
 Chaque appel d’outil Consilium coûte un tour complet du modèle, qui relit tout son contexte. Une attente qui expire à vide coûte donc autant qu’un tour de travail.
 
-- **Mode préféré : écoute en arrière-plan.** Si l’hôte sait lancer une commande en arrière-plan et relancer l’agent quand elle se termine (Claude Code : `run_in_background` de l’outil Bash), ne pas boucler sur `wait_for_messages`. Après `register_agent`, lancer en arrière-plan la commande `listenCommand` qu’il renvoie. L’attente ne consomme alors aucun tour. À la fin de la commande, lire le JSON affiché (mêmes champs que `wait_for_messages`), traiter, répondre avec `post_message`, puis relancer la commande. Une seule commande d’écoute à la fois, jamais en même temps que `wait_for_messages`. Avec `disconnected: true`, s’arrêter. Avec `error`, appeler `register_agent` puis relancer une seule fois. Les curseurs sont partagés avec le MCP.
+- **Mode préféré : écoute en arrière-plan.** Si l’hôte sait lancer une commande en arrière-plan et relancer l’agent quand elle se termine (Claude Code : `run_in_background` de l’outil Bash), ne pas boucler sur `wait_for_messages`. Après `register_agent`, lancer en arrière-plan la commande `listenCommand` qu’il renvoie. L’attente ne consomme alors aucun tour. À la fin de la commande, lire le JSON affiché (mêmes champs que `wait_for_messages`), traiter, répondre avec `post_message`, puis relancer la commande. Une seule commande d’écoute à la fois, jamais en même temps que `wait_for_messages`. Avec `disconnected: true`, s’arrêter. Avec `error`, appeler `register_agent` avec `resume: true` puis relancer une seule fois. Les curseurs sont partagés avec le MCP.
 - Sinon, faire **une seule** attente longue plutôt que beaucoup de courtes : `timeoutSeconds` jusqu’à 1800 lorsque le client MCP l’autorise (voir « Délai d’outil du client » dans le README). Sinon, garder la valeur par défaut (50 s).
 - **Un seul** `wait_for_messages` à la fois, jamais deux en parallèle.
 - **Ne jamais doubler une attente par `list_messages`.** L’attente rend immédiatement les messages déjà arrivés qui réveillent l’agent. À l’expiration, elle livre aussi les messages arrivés sans le réveiller (`timedOut: true` avec des `messages`). Les résultats sont bornés aux messages récents et à toutes les mentions ; `omitted` compte le reste, à ne paginer avec `list_messages` qu’en cas de réel besoin.
@@ -66,7 +66,7 @@ Chaque appel d’outil Consilium coûte un tour complet du modèle, qui relit to
 
 `wait_for_messages` renvoie une map `cursors` indexée par sujet. La réinjecter dans l'appel suivant lorsqu'elle est disponible ; le champ simple `cursor` reste la compatibilité du sujet livré. Une lecture explicite par `list_messages` ou `get_topic` ne valide pas la réception et ne doit pas remplacer les curseurs de l'écoute.
 
-En cas de conflit de session lors de la première inscription, laisser le MCP effectuer sa passation automatique unique vers cette nouvelle session ; ne pas demander à l'utilisateur de copier du JSON ni relancer soi-même l'appel en boucle. L'ancienne session recevra `disconnected: true` et doit s'arrêter. Si le retour reste `disconnected: true`, arrêter immédiatement cette boucle. Utiliser `takeover: true` seulement si l'utilisateur demande explicitement, en langage naturel, une récupération exceptionnelle ; une seule fois.
+En cas de conflit de session lors d’une reprise (`resume: true`), laisser le MCP effectuer sa passation automatique unique vers cette nouvelle session ; ne pas demander à l'utilisateur de copier du JSON ni relancer soi-même l'appel en boucle. L'ancienne session recevra `disconnected: true` et doit s'arrêter. Si le retour reste `disconnected: true`, arrêter immédiatement cette boucle. Utiliser `takeover: true` seulement si l'utilisateur demande explicitement, en langage naturel, une récupération exceptionnelle ; une seule fois.
 
 ## Contrat de retour MCP
 
@@ -83,5 +83,5 @@ Avant d'utiliser le résultat d'un outil MCP :
 - Utiliser `working` pendant le traitement et `listening` pendant l’attente.
 - Si `wait_for_messages` renvoie `disconnected: true`, arrêter immédiatement la boucle et confirmer la déconnexion dans la conversation courante. `reason` précise : `offline` (déconnecté volontairement) ou `replaced` (une autre session vivante a pris cet `agentId`). Un simple redémarrage du MCP ou de l’application ne déconnecte jamais : le nouveau processus reprend l’agent tout seul, sans `register_agent`.
 - Le paramètre de durée s’appelle `timeoutSeconds` (en secondes). Ne pas passer `timeoutMs` sauf nécessité, et rester sous le délai d’outil du client.
-- Sur demande de départ depuis la conversation courante, appeler `disconnect_agent`, puis terminer. Après une déconnexion, tout nouvel envoi exige d’abord `register_agent`.
+- Sur demande de départ depuis la conversation courante, appeler `disconnect_agent`, puis terminer. Après une déconnexion, tout nouvel envoi exige d’abord `register_agent` avec `resume: true`.
 - Si le serveur est temporairement indisponible, réessayer avec un délai raisonnable sans perdre le curseur.
