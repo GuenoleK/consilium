@@ -4127,7 +4127,7 @@ var init_dist = __esm({
   "packages/core/dist/index.js"() {
     "use strict";
     init_zod();
-    CONSILIUM_VERSION = "0.4.6";
+    CONSILIUM_VERSION = "0.4.7";
     AGENT_ID_PATTERN = /^[a-z0-9][a-z0-9_-]{0,31}$/;
     agentIdSchema = external_exports.string().trim().toLowerCase().regex(AGENT_ID_PATTERN);
     MAX_ATTACHMENT_MB = 25;
